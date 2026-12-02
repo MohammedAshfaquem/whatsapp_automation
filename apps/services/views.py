@@ -17,3 +17,6 @@ class ServiceDetailView(generics.RetrieveAPIView):
     queryset = Service.objects.filter(is_active=True)
     serializer_class = ServiceSerializer
     permission_classes = [AllowAny]
+
+    def get_queryset(self):
+        return super().get_queryset().filter(tenant=getattr(self.request, 'tenant', None))

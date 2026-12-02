@@ -54,6 +54,7 @@ urlpatterns = [
 
     # Services
     path('services/', spa_api.services_api, name='api-services'),
+    path('services/<int:service_id>/availability/', spa_api.service_availability_api, name='api-service-availability'),
 
     # Knowledge Base
     path('knowledge/', spa_api.knowledge_overview_api, name='api-knowledge-overview'),
@@ -84,9 +85,14 @@ urlpatterns = [
     # Platform Admin & Matrix
     path('platform/metrics/', spa_api.platform_metrics_api, name='api-platform-metrics'),
     path('platform/tenants/', spa_api.platform_tenants_api, name='api-platform-tenants'),
+    path('platform/services/clients/', spa_api.platform_service_clients_api, name='api-platform-service-clients'),
+    path('platform/tenants/<int:tenant_id>/services/', spa_api.platform_service_catalog_api, name='api-platform-service-catalog'),
     path('platform/tenants/<int:tenant_id>/toggle/', spa_api.platform_tenant_toggle_api, name='api-platform-tenant-toggle'),
     path('platform/tenants/<int:tenant_id>/outbound-pause/', spa_api.platform_tenant_outbound_pause_api, name='api-platform-tenant-outbound-pause'),
     path('platform/tenants/<int:tenant_id>/update/', spa_api.platform_tenant_update_api, name='api-platform-tenant-update'),
+    path('platform/tenants/<int:tenant_id>/details/', spa_api.platform_tenant_details_api, name='api-platform-tenant-details'),
+    path('platform/tenants/<int:tenant_id>/meta-verify/', spa_api.platform_tenant_meta_verify_api, name='api-platform-tenant-meta-verify'),
+    path('platform/tenants/<int:tenant_id>/meta-test-send/', spa_api.platform_tenant_meta_test_send_api, name='api-platform-tenant-meta-test-send'),
     path('platform/tenants/<int:tenant_id>/overrides/', spa_api.platform_tenant_overrides_api, name='api-platform-tenant-overrides'),
     path('platform/staff-requests/', spa_api.platform_staff_requests_api, name='api-platform-staff-requests'),
     path('platform/staff-requests/<uuid:request_id>/<str:action>/', spa_api.platform_staff_request_action_api, name='api-platform-staff-request-action'),

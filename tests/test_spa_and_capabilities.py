@@ -99,6 +99,77 @@ def test_spa_bootstrap_requires_login(client):
     assert res.json()['error'] == 'Authentication required'
 
 
+def test_platform_catalog_uses_selected_client(client, spa_setup):
+    admin = spa_setup['superadmin']
+    target = spa_setup['tenant_active']
+    other = spa_setup['tenant_pending']
+    other_service = Service.objects.create(tenant=other, name='Other service', price_amount=20)
+    url = f'/api/platform/tenants/{target.pk}/services/'
+    picker_url = '/api/platform/services/clients/'
+
+    client.force_login(spa_setup['owner_active'])
+    assert client.get(picker_url).status_code == 403
+    assert client.post(url, {'name': 'Unauthorized'}, content_type='application/json').status_code == 403
+
+    client.force_login(admin)
+    assert target.pk in [item['id'] for item in client.get(picker_url).json()['clients']]
+    assert client.get(url).json()['services'] == []
+    response = client.post(url, {
+        'name': 'Installation', 'price_amount': '50', 'tenant': other.pk,
+    }, content_type='application/json')
+    assert response.status_code == 201
+    created = Service.objects.get(pk=response.json()['service']['id'])
+    assert created.tenant_id == target.pk
+    assert [item['id'] for item in client.get(url).json()['services']] == [created.pk]
+    other_url = f'/api/platform/tenants/{other.pk}/services/'
+    assert [item['id'] for item in client.get(other_url).json()['services']] == [other_service.pk]
+    assert 'active_tenant_id' not in client.session
+
+    other.is_active = False
+    other.save(update_fields=['is_active'])
+    assert other.pk not in [item['id'] for item in client.get(picker_url).json()['clients']]
+    assert client.get(other_url).status_code == 404
+
+
+def test_service_catalog_validates_prices(client, spa_setup):
+    client.force_login(spa_setup['owner_active'])
+    url = reverse('api-services')
+    response = client.post(url, {'name': 'Invalid', 'price_amount': 'abc'}, content_type='application/json')
+    assert response.status_code == 400
+    assert 'price_amount' in response.json()['fields']
+
+    response = client.post(url, {
+        'name': 'Installation', 'price_type': PriceType.PRICE_RANGE,
+        'price_amount': '200.50', 'max_price': '300.50', 'currency': 'USD',
+        'description': 'Includes setup',
+    }, content_type='application/json')
+    assert response.status_code == 201
+    service = client.get(url).json()['services'][0]
+    assert service['max_price'] == '300.50'
+    assert service['formatted_price'] == 'USD 200.50 - USD 300.50'
+
+
+def test_service_availability_is_scoped_to_the_active_workspace(client, spa_setup):
+    client.force_login(spa_setup['owner_active'])
+    service = Service.objects.create(tenant=spa_setup['tenant_active'], name='Local service', price_amount=10)
+    other = Service.objects.create(tenant=spa_setup['tenant_pending'], name='Other service', price_amount=20)
+
+    def set_availability(service_id, is_active):
+        return client.patch(f'/api/services/{service_id}/availability/', {'is_active': is_active},
+                            content_type='application/json')
+
+    assert set_availability(service.id, False).status_code == 200
+    assert client.get(reverse('api-services')).json()['services'] == []
+    catalog = client.get(reverse('api-services'), {'include_inactive': '1'}).json()['services']
+    assert [(item['id'], item['is_active']) for item in catalog] == [(service.id, False)]
+    assert set_availability(other.id, False).status_code == 404
+    assert client.get(reverse('service-detail', args=[other.id])).status_code == 404
+    assert set_availability(service.id, True).status_code == 200
+    assert set_availability(service.id, True).json()['is_active'] is True
+    other.refresh_from_db()
+    assert other.is_active is True
+
+
 @pytest.mark.django_db
 def test_spa_bootstrap_authenticated_user(client, spa_setup):
     """Authenticated tenant owner gets full bootstrap context."""

@@ -3,6 +3,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { App } from '../src/App';
 import { fetchApi } from '../src/api/client';
+import { Shell } from '../src/components/Layout/Shell';
 const state=vi.hoisted(()=>({user:{id:1,username:'alice',is_superuser:false},tenant:null as any,isInspecting:false,capabilities:{},isLoading:false,error:null}));
 vi.mock('../src/context/AuthContext',()=>({useAuth:()=>state}));
 vi.mock('../src/components/Layout/WorkspaceSwitcher',()=>({WorkspaceSwitcher:()=>null}));
@@ -40,6 +41,17 @@ test('groups daily work under collapsible menus',()=>{
  state.capabilities=Object.fromEntries(['dashboard','inbox','contacts','companies','deals','tasks','work_queue','whatsapp_settings','bookings','services','knowledge','team','reports'].map(key=>[key,{allowed:true}])) as any;
  window.history.replaceState({},'', '/app/account');render(<App />);
  for(const name of ['WhatsApp','CRM','Business','Administration']) expect(screen.getByText(name).closest('details')).toBeInTheDocument();
+});
+
+test('marks the current billing page and keeps account access in the sidebar footer', () => {
+  state.user.is_superuser = true;
+  render(<Shell currentPath="/app/platform/billing?client=1" onNavigate={vi.fn()}><div /></Shell>);
+  const billing = screen.getByRole('button', { name: 'Subscriptions & Payments' });
+  expect(billing).toHaveAttribute('aria-current', 'page');
+  expect(billing.closest('details')).toHaveAttribute('open');
+  expect(screen.getAllByRole('button', { current: 'page' })).toHaveLength(1);
+  expect(screen.getByRole('button', { name: 'My Account' })).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Sign out' })).toHaveAttribute('href', '/logout/');
 });
 test('setup-first client deep links cannot mount business pages',async()=>{
  state.tenant={id:1,name:'New client',meta_setup_required:true,meta_setup_ready:false};window.history.replaceState({},'', '/app/inbox');render(<App />);

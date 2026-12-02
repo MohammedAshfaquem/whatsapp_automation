@@ -2,6 +2,7 @@ import { Modal } from '../components/Modal';
 import React, { useEffect, useState } from 'react';
 import { fetchApi } from '../api/client';
 import { useAuth } from '../context/AuthContext';
+import toast from 'react-hot-toast';
 import {
   Plus,
   Search,
@@ -20,21 +21,18 @@ export const PlatformTenantsPage: React.FC<{ onNavigate: (path: string) => void 
 
   // Provisioning Modal State
   const [showAddModal, setShowAddModal] = useState(false);
-  const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
+  const [showMetaFields, setShowMetaFields] = useState(false);
 
-  // Form Fields
+  // Form Fields (minimal required + optional Meta config)
   const [name, setName] = useState('');
-  const [contactEmail, setContactEmail] = useState('');
-  const [contactPhone, setContactPhone] = useState('');
-  const [whatsappNumber,setWhatsappNumber]=useState('');
-  const [timezone, setTimezone] = useState('Asia/Kolkata');
-  const [logoUrl, setLogoUrl] = useState('');
-
-  const [adminName, setAdminName] = useState('');
+  const [whatsappNumber, setWhatsappNumber] = useState('');
   const [adminEmail, setAdminEmail] = useState('');
-  const [adminUsername, setAdminUsername] = useState('');
-
   const [plan, setPlan] = useState('GROWTH');
+  const [metaAccessToken, setMetaAccessToken] = useState('');
+  const [metaPhoneNumberId, setMetaPhoneNumberId] = useState('');
+  const [metaBusinessAccountId, setMetaBusinessAccountId] = useState('');
+  const [metaVerifyToken, setMetaVerifyToken] = useState('');
+  const [metaAppSecret, setMetaAppSecret] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -44,6 +42,24 @@ export const PlatformTenantsPage: React.FC<{ onNavigate: (path: string) => void 
     activationUrl?: string;
     ownerUsername?: string;
   } | null>(null);
+
+  // Client Details & Meta Test Modal
+  const [detailTenant, setDetailTenant] = useState<any | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState<string | null>(null);
+  const [detailNotice, setDetailNotice] = useState<string | null>(null);
+  const [detailMeta, setDetailMeta] = useState<any | null>(null);
+  const [dPhoneId, setDPhoneId] = useState('');
+  const [dWabaId, setDWabaId] = useState('');
+  const [dVerifyToken, setDVerifyToken] = useState('');
+  const [dAccessToken, setDAccessToken] = useState('');
+  const [dAppSecret, setDAppSecret] = useState('');
+  const [dSavingMeta, setDSavingMeta] = useState(false);
+  const [dVerifying, setDVerifying] = useState(false);
+  const [testRecipient, setTestRecipient] = useState('');
+  const [testMode, setTestMode] = useState<'template' | 'text'>('template');
+  const [testMessage, setTestMessage] = useState('');
+  const [dSendingTest, setDSendingTest] = useState(false);
 
   // Edit Workspace Modal
   const [editingTenant, setEditingTenant] = useState<any | null>(null);
@@ -104,10 +120,129 @@ export const PlatformTenantsPage: React.FC<{ onNavigate: (path: string) => void 
     onNavigate('/app/dashboard');
   };
 
+  const openClientDetails = async (tenantId: number) => {
+    setDetailTenant({ id: tenantId });
+    setDetailLoading(true);
+    setDetailError(null);
+    setDetailNotice(null);
+    try {
+      const res = await fetchApi<{ tenant: any; meta: any }>(`/api/platform/tenants/${tenantId}/details/`);
+      setDetailTenant(res.tenant);
+      setDetailMeta(res.meta);
+      setDPhoneId(res.meta?.phone_number_id || '');
+      setDWabaId(res.meta?.business_account_id || '');
+      setDVerifyToken(res.meta?.verify_token || '');
+      setDAccessToken('');
+      setDAppSecret('');
+      setTestRecipient(res.tenant?.whatsapp_number || '');
+      setTestMessage(`Test message from ${res.tenant?.name || 'WhatsApp'} config.`);
+    } catch (err: any) {
+      setDetailError(err?.error || 'Could not load client details.');
+    } finally {
+      setDetailLoading(false);
+    }
+  };
+
+  const handleSaveDetailMeta = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!detailTenant?.id) return;
+    try {
+      setDSavingMeta(true);
+      setDetailError(null);
+      setDetailNotice(null);
+      const res = await fetchApi<{ message: string }>(`/api/platform/tenants/${detailTenant.id}/details/`, {
+        method: 'POST',
+        body: JSON.stringify({
+          phone_number_id: dPhoneId.trim(),
+          business_account_id: dWabaId.trim(),
+          verify_token: dVerifyToken.trim(),
+          access_token: dAccessToken.trim(),
+          app_secret: dAppSecret.trim(),
+        }),
+      });
+      setDetailNotice(res.message || 'Meta configuration saved.');
+      toast.success(res.message || 'Meta configuration saved.');
+      await openClientDetails(detailTenant.id);
+      await loadTenants();
+    } catch (err: any) {
+      const msg = err?.error || 'Could not save Meta configuration.';
+      setDetailError(msg);
+      toast.error(msg);
+    } finally {
+      setDSavingMeta(false);
+    }
+  };
+
+  const handleVerifyDetailMeta = async () => {
+    if (!detailTenant?.id) return;
+    try {
+      setDVerifying(true);
+      setDetailError(null);
+      setDetailNotice(null);
+      const res = await fetchApi<{ message: string }>(`/api/platform/tenants/${detailTenant.id}/meta-verify/`, {
+        method: 'POST',
+      });
+      setDetailNotice(res.message || 'Meta configuration verified.');
+      toast.success(res.message || 'Meta configuration verified.');
+      await openClientDetails(detailTenant.id);
+      await loadTenants();
+    } catch (err: any) {
+      const msg = err?.message || err?.error || 'Meta verification failed.';
+      setDetailError(msg);
+      toast.error(msg);
+    } finally {
+      setDVerifying(false);
+    }
+  };
+
+  const handleSendTestMessage = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!detailTenant?.id) return;
+    try {
+      setDSendingTest(true);
+      setDetailError(null);
+      setDetailNotice(null);
+      const res = await fetchApi<{ message: string; provider_message_id?: string }>(
+        `/api/platform/tenants/${detailTenant.id}/meta-test-send/`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            recipient_phone: testRecipient.trim(),
+            mode: testMode,
+            message: testMessage.trim(),
+          }),
+        }
+      );
+      const okMsg = res.provider_message_id
+        ? `${res.message} (Message ID: ${res.provider_message_id})`
+        : res.message;
+      setDetailNotice(okMsg);
+      toast.success(res.message || 'Test message sent.');
+      await openClientDetails(detailTenant.id);
+      await loadTenants();
+    } catch (err: any) {
+      const msg = err?.message || err?.error || 'Failed to send test message.';
+      setDetailError(msg);
+      toast.error(msg);
+    } finally {
+      setDSendingTest(false);
+    }
+  };
+
   const handleProvision = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim()) return;
-    if (!/^\+[1-9][0-9]{7,14}$/.test(whatsappNumber.trim())) {setError('Enter a valid business WhatsApp number in international format, e.g. +919876543210.');return;}
+    if (!name.trim()) {
+      setError('Client business name is required.');
+      return;
+    }
+    if (!/^\+[1-9][0-9]{7,14}$/.test(whatsappNumber.trim())) {
+      setError('Enter a valid business WhatsApp number in international format, e.g. +919876543210.');
+      return;
+    }
+    if (!adminEmail.trim()) {
+      setError('Owner / admin email is required.');
+      return;
+    }
 
     try {
       setSaving(true);
@@ -121,20 +256,23 @@ export const PlatformTenantsPage: React.FC<{ onNavigate: (path: string) => void 
         method: 'POST',
         body: JSON.stringify({
           name: name.trim(),
-          contact_email: contactEmail.trim(),
-          contact_phone: contactPhone.trim(),
           whatsapp_number: whatsappNumber.trim(),
-          timezone,
-          logo_url: logoUrl.trim(),
+          contact_email: adminEmail.trim(),
+          admin_email: adminEmail.trim(),
           plan,
           admin_mode: 'new',
-          admin_name: adminName.trim(),
-          admin_email: adminEmail.trim(),
-          admin_username: adminUsername.trim(),
+          meta_config: {
+            access_token: metaAccessToken.trim(),
+            phone_number_id: metaPhoneNumberId.trim(),
+            business_account_id: metaBusinessAccountId.trim(),
+            verify_token: metaVerifyToken.trim(),
+            app_secret: metaAppSecret.trim(),
+          },
         }),
       });
 
       setShowAddModal(false);
+      toast.success(res.message || `Client "${res.tenant.name}" created.`);
       setCreatedResult({
         tenantName: res.tenant.name,
         activationUrl: res.activation_url,
@@ -143,14 +281,14 @@ export const PlatformTenantsPage: React.FC<{ onNavigate: (path: string) => void 
 
       // Reset form
       setName('');
-      setContactEmail('');
-      setContactPhone('');
       setWhatsappNumber('');
-      setLogoUrl('');
-      setAdminName('');
       setAdminEmail('');
-      setAdminUsername('');
-      setStep(1);
+      setMetaAccessToken('');
+      setMetaPhoneNumberId('');
+      setMetaBusinessAccountId('');
+      setMetaVerifyToken('');
+      setMetaAppSecret('');
+      setShowMetaFields(false);
 
       await loadTenants();
     } catch (err: any) {
@@ -207,7 +345,7 @@ export const PlatformTenantsPage: React.FC<{ onNavigate: (path: string) => void 
           </p>
         </div>
 
-        <button onClick={() => { setStep(1); setShowAddModal(true); }} className="btn btn-primary" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: 700 }}>
+        <button onClick={() => { setError(null); setShowAddModal(true); }} className="btn btn-primary" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: 700 }}>
           <Plus size={16} /> Provision Client Workspace
         </button>
       </div>
@@ -296,7 +434,14 @@ export const PlatformTenantsPage: React.FC<{ onNavigate: (path: string) => void 
                         </div>
                       )}
                       <div>
-                        <div style={{ fontWeight: 700, color: "var(--text-main)", fontSize: '0.9rem' }}>{t.name}</div><div style={{fontSize:'.75rem',color:t.meta_setup_required && !t.meta_setup_ready ? "var(--warning)" : "var(--primary)"}}>{t.meta_setup_required ? (t.meta_setup_ready ? 'Meta connected' : 'Meta setup required') : 'Existing workspace'}{t.whatsapp_number ? ' · '+t.whatsapp_number : ''}</div>
+                        <button
+                          type="button"
+                          onClick={() => openClientDetails(t.id)}
+                          style={{ background: 'none', border: 'none', padding: 0, textAlign: 'left', cursor: 'pointer', fontWeight: 700, color: "var(--text-main)", fontSize: '0.9rem' }}
+                          title="View entered details and test Meta config"
+                        >
+                          {t.name}
+                        </button><div style={{fontSize:'.75rem',color:t.meta_setup_required && !t.meta_setup_ready ? "var(--warning)" : "var(--primary)"}}>{t.meta_setup_required ? (t.meta_setup_ready ? 'Meta connected' : 'Meta setup required') : 'Existing workspace'}{t.whatsapp_number ? ' · '+t.whatsapp_number : ''}</div>
                         <div style={{ fontSize: '0.75rem', color: "var(--text-muted)" }}>{t.timezone || 'Asia/Kolkata'}</div>
                       </div>
                     </div>
@@ -375,10 +520,19 @@ export const PlatformTenantsPage: React.FC<{ onNavigate: (path: string) => void 
                       </button>
 
                       <button
+                        onClick={() => openClientDetails(t.id)}
+                        className="btn btn-sm btn-primary"
+                        style={{ padding: '0.35rem 0.65rem', fontSize: '0.75rem' }}
+                        title="View entered client details and test Meta config"
+                      >
+                        Details
+                      </button>
+
+                      <button
                         onClick={() => handleInspect(t.id)}
                         className="btn btn-sm btn-secondary"
                         style={{ padding: '0.35rem 0.65rem', fontSize: '0.75rem', borderColor: '#3b82f6', color: "var(--primary)" }}
-                        title="Inspect workspace with Super Admin privileges"
+                        title="Open client workspace"
                       >
                         <Eye size={13} /> Inspect
                       </button>
@@ -391,191 +545,89 @@ export const PlatformTenantsPage: React.FC<{ onNavigate: (path: string) => void 
         </table>
       </div>
 
-      {/* Guided Client Provisioning Modal */}
+      {/* Add Client Modal (Minimal Details + Optional Meta Config) */}
       {showAddModal && (
-        <Modal title={`Provision Client Workspace (Step ${step} of 4)`} onClose={() => setShowAddModal(false)} maxWidth="640px" zIndex={100} style={{ background: "var(--bg-card)", border: "1px solid var(--border)", borderRadius: '12px', padding: '2rem', width: '100%', maxWidth: '640px', boxShadow: '0 25px 60px -12px rgba(15, 58, 38, 0.18)' }}>
+        <Modal title="Add Client Workspace" onClose={() => setShowAddModal(false)} maxWidth="580px" zIndex={100} style={{ background: "var(--bg-card)", border: "1px solid var(--border)", borderRadius: '12px', padding: '1.75rem', width: '100%', maxWidth: '580px', boxShadow: '0 25px 60px -12px rgba(15, 58, 38, 0.18)' }}>
+          {error && (
+            <div style={{ background: '#fff1f2', border: '1px solid #fecdd3', color: '#9f1239', padding: '0.75rem', borderRadius: '6px', marginBottom: '1rem', fontSize: '0.85rem' }}>
+              {error}
+            </div>
+          )}
 
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1.25rem', borderBottom: "1px solid var(--border)", paddingBottom: '0.75rem' }}>
-              <div>
-
-                <div style={{ fontSize: '0.75rem', color: "var(--text-muted)" }}>
-                  {step === 1 && 'Step 1: Client Business & Branding'}
-                  {step === 2 && 'Step 2: Client Administrator Provisioning'}
-                  {step === 3 && 'Step 3: Subscription Plan & Limits'}
-                  {step === 4 && 'Step 4: Review & Transactional Creation'}
-                </div>
-              </div>
-
+          <form onSubmit={handleProvision} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+            <div>
+              <label htmlFor="provision-client-name" style={{ display: 'block', fontSize: '0.85rem', fontWeight: 700, color: "var(--text-main)", marginBottom: '0.35rem' }}>Client Business Name *</label>
+              <input id="provision-client-name" type="text" required value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Apex Dental Clinic" className="form-input" style={{ width: '100%', padding: '0.65rem 0.85rem', background: "var(--bg-card-hover)", border: "1px solid var(--border)", borderRadius: '6px', color: "var(--text-main)" }} />
             </div>
 
-            {error && (
-              <div style={{ background: '#fff1f2', border: '1px solid #fecdd3', color: '#9f1239', padding: '0.75rem', borderRadius: '6px', marginBottom: '1rem', fontSize: '0.85rem' }}>
-                {error}
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+              <div>
+                <label htmlFor="provision-whatsapp-number" style={{ display: 'block', fontSize: '0.85rem', fontWeight: 700, color: "var(--text-main)", marginBottom: '0.35rem' }}>WhatsApp Number *</label>
+                <input id="provision-whatsapp-number" type="tel" required pattern="\+[1-9][0-9]{7,14}" value={whatsappNumber} onChange={(e) => setWhatsappNumber(e.target.value)} placeholder="+919876543210" className="form-input" style={{ width: '100%', padding: '0.65rem 0.85rem', background: "var(--bg-card-hover)", border: "1px solid var(--border)", borderRadius: '6px', color: "var(--text-main)" }} />
+              </div>
+              <div>
+                <label htmlFor="provision-admin-email" style={{ display: 'block', fontSize: '0.85rem', fontWeight: 700, color: "var(--text-main)", marginBottom: '0.35rem' }}>Owner / Admin Email *</label>
+                <input id="provision-admin-email" type="email" required value={adminEmail} onChange={(e) => setAdminEmail(e.target.value)} placeholder="owner@client.com" className="form-input" style={{ width: '100%', padding: '0.65rem 0.85rem', background: "var(--bg-card-hover)", border: "1px solid var(--border)", borderRadius: '6px', color: "var(--text-main)" }} />
+              </div>
+            </div>
+
+            <div>
+              <label htmlFor="provision-plan" style={{ display: 'block', fontSize: '0.85rem', fontWeight: 700, color: "var(--text-main)", marginBottom: '0.35rem' }}>Plan</label>
+              <select id="provision-plan" value={plan} onChange={(e) => setPlan(e.target.value)} className="form-input" style={{ width: '100%', padding: '0.65rem 0.85rem', background: "var(--bg-card-hover)", border: "1px solid var(--border)", borderRadius: '6px', color: "var(--text-main)" }}>
+                <option value="STARTER">Starter</option>
+                <option value="GROWTH">Growth</option>
+                <option value="PRO">Pro</option>
+                <option value="ENTERPRISE">Enterprise</option>
+              </select>
+            </div>
+
+            <div style={{ borderTop: "1px solid var(--border)", paddingTop: '0.75rem' }}>
+              <button type="button" onClick={() => setShowMetaFields((v) => !v)} className="btn btn-secondary" style={{ fontSize: '0.8rem', padding: '0.4rem 0.75rem' }}>
+                {showMetaFields ? 'Hide Meta WhatsApp Config' : '+ Add Meta WhatsApp Config (Optional)'}
+              </button>
+              <div style={{ fontSize: '0.75rem', color: "var(--text-muted)", marginTop: '0.35rem' }}>
+                Leave blank if the client will connect their own Meta credentials after activation.
+              </div>
+            </div>
+
+            {showMetaFields && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', background: "var(--bg-card-hover)", padding: '1rem', borderRadius: '8px', border: "1px solid var(--border)" }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, color: "var(--text-main)", marginBottom: '0.25rem' }}>Access Token (`WHATSAPP_ACCESS_TOKEN`)</label>
+                  <input type="password" value={metaAccessToken} onChange={(e) => setMetaAccessToken(e.target.value)} placeholder="EAA..." className="form-input" style={{ width: '100%', padding: '0.55rem 0.75rem', background: "var(--bg-card)", border: "1px solid var(--border)", borderRadius: '6px', color: "var(--text-main)" }} />
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, color: "var(--text-main)", marginBottom: '0.25rem' }}>Phone Number ID</label>
+                    <input type="text" value={metaPhoneNumberId} onChange={(e) => setMetaPhoneNumberId(e.target.value)} placeholder="e.g. 1432169266641522" className="form-input" style={{ width: '100%', padding: '0.55rem 0.75rem', background: "var(--bg-card)", border: "1px solid var(--border)", borderRadius: '6px', color: "var(--text-main)" }} />
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, color: "var(--text-main)", marginBottom: '0.25rem' }}>Business Account ID (WABA)</label>
+                    <input type="text" value={metaBusinessAccountId} onChange={(e) => setMetaBusinessAccountId(e.target.value)} placeholder="e.g. 1170352185515741" className="form-input" style={{ width: '100%', padding: '0.55rem 0.75rem', background: "var(--bg-card)", border: "1px solid var(--border)", borderRadius: '6px', color: "var(--text-main)" }} />
+                  </div>
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, color: "var(--text-main)", marginBottom: '0.25rem' }}>Verify Token</label>
+                    <input type="text" value={metaVerifyToken} onChange={(e) => setMetaVerifyToken(e.target.value)} placeholder="Webhook verify token" className="form-input" style={{ width: '100%', padding: '0.55rem 0.75rem', background: "var(--bg-card)", border: "1px solid var(--border)", borderRadius: '6px', color: "var(--text-main)" }} />
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, color: "var(--text-main)", marginBottom: '0.25rem' }}>Meta App Secret</label>
+                    <input type="password" value={metaAppSecret} onChange={(e) => setMetaAppSecret(e.target.value)} placeholder="App secret" className="form-input" style={{ width: '100%', padding: '0.55rem 0.75rem', background: "var(--bg-card)", border: "1px solid var(--border)", borderRadius: '6px', color: "var(--text-main)" }} />
+                  </div>
+                </div>
               </div>
             )}
 
-            <form onSubmit={handleProvision}>
-              {/* Step 1: Business & Branding */}
-              {step === 1 && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 700, color: "var(--text-main)", marginBottom: '0.35rem' }}>Client Business Name *</label>
-                    <input type="text" required value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Apex Hospital or Horizon Retail" className="form-input" style={{ width: '100%', padding: '0.65rem 0.85rem', background: "var(--bg-card-hover)", border: "1px solid var(--border)", borderRadius: '6px', color: "var(--text-main)" }} />
-                  </div>
-
-                  <div><label htmlFor="provision-whatsapp-number">Business WhatsApp number *</label><input id="provision-whatsapp-number" type="tel" required pattern="\+[1-9][0-9]{7,14}" value={whatsappNumber} onChange={e=>setWhatsappNumber(e.target.value)} placeholder="+919876543210" className="form-input" /><p style={{color:"var(--text-muted)",fontSize:'.8rem'}}>Dedicated WhatsApp business number. The client will connect and verify this number with Meta before using daily business tools.</p></div>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
-                    <div>
-                      <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 700, color: "var(--text-main)", marginBottom: '0.35rem' }}>Primary Contact Email</label>
-                      <input type="email" value={contactEmail} onChange={(e) => setContactEmail(e.target.value)} placeholder="admin@client.com" className="form-input" style={{ width: '100%', padding: '0.65rem 0.85rem', background: "var(--bg-card-hover)", border: "1px solid var(--border)", borderRadius: '6px', color: "var(--text-main)" }} />
-                    </div>
-                    <div>
-                      <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 700, color: "var(--text-main)", marginBottom: '0.35rem' }}>Contact Phone</label>
-                      <input type="text" value={contactPhone} onChange={(e) => setContactPhone(e.target.value)} placeholder="+91 98765 43210" className="form-input" style={{ width: '100%', padding: '0.65rem 0.85rem', background: "var(--bg-card-hover)", border: "1px solid var(--border)", borderRadius: '6px', color: "var(--text-main)" }} />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 700, color: "var(--text-main)", marginBottom: '0.35rem' }}>Client Logo URL (Displayed in Client Navbar &amp; Shell)</label>
-                    <input type="url" value={logoUrl} onChange={(e) => setLogoUrl(e.target.value)} placeholder="https://example.com/client-logo.png or /static/..." className="form-input" style={{ width: '100%', padding: '0.65rem 0.85rem', background: "var(--bg-card-hover)", border: "1px solid var(--border)", borderRadius: '6px', color: "var(--text-main)" }} />
-                    <div style={{ fontSize: '0.725rem', color: "var(--text-muted)", marginTop: '0.25rem' }}>
-                      Shown in the client workspace header next to the Neoriz product logo.
-                    </div>
-                  </div>
-
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 700, color: "var(--text-main)", marginBottom: '0.35rem' }}>Timezone</label>
-                    <select value={timezone} onChange={(e) => setTimezone(e.target.value)} className="form-input" style={{ width: '100%', padding: '0.65rem 0.85rem', background: "var(--bg-card-hover)", border: "1px solid var(--border)", borderRadius: '6px', color: "var(--text-main)" }}>
-                      <option value="Asia/Kolkata">Asia/Kolkata (IST)</option>
-                      <option value="Asia/Dubai">Asia/Dubai (GST)</option>
-                      <option value="Europe/London">Europe/London (GMT/BST)</option>
-                      <option value="America/New_York">America/New_York (EST)</option>
-                      <option value="UTC">UTC</option>
-                    </select>
-                  </div>
-                </div>
-              )}
-
-              {/* Step 2: Administrator */}
-              {step === 2 && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-                  <div style={{ background: "var(--bg-card-hover)", padding: '0.75rem', borderRadius: '6px', fontSize: '0.825rem', color: "var(--text-muted)" }}>
-                    Super Admin controlled provisioning: A secure single-use expiring activation link will be generated for password setup. Plaintext passwords are not transmitted.
-                  </div>
-
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 700, color: "var(--text-main)", marginBottom: '0.35rem' }}>Administrator Full Name</label>
-                    <input type="text" value={adminName} onChange={(e) => setAdminName(e.target.value)} placeholder="e.g. Sarah Jenkins" className="form-input" style={{ width: '100%', padding: '0.65rem 0.85rem', background: "var(--bg-card-hover)", border: "1px solid var(--border)", borderRadius: '6px', color: "var(--text-main)" }} />
-                  </div>
-
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
-                    <div>
-                      <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 700, color: "var(--text-main)", marginBottom: '0.35rem' }}>Admin Email Address *</label>
-                      <input type="email" required value={adminEmail} onChange={(e) => setAdminEmail(e.target.value)} placeholder="sarah@client.com" className="form-input" style={{ width: '100%', padding: '0.65rem 0.85rem', background: "var(--bg-card-hover)", border: "1px solid var(--border)", borderRadius: '6px', color: "var(--text-main)" }} />
-                    </div>
-                    <div>
-                      <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 700, color: "var(--text-main)", marginBottom: '0.35rem' }}>Username (Optional)</label>
-                      <input type="text" value={adminUsername} onChange={(e) => setAdminUsername(e.target.value)} placeholder="sarah_admin" className="form-input" style={{ width: '100%', padding: '0.65rem 0.85rem', background: "var(--bg-card-hover)", border: "1px solid var(--border)", borderRadius: '6px', color: "var(--text-main)" }} />
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* Step 3: Plan & Limits */}
-              {step === 3 && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 700, color: "var(--text-main)", marginBottom: '0.35rem' }}>Subscription Plan Tier</label>
-                    <select value={plan} onChange={(e) => setPlan(e.target.value)} className="form-input" style={{ width: '100%', padding: '0.65rem 0.85rem', background: "var(--bg-card-hover)", border: "1px solid var(--border)", borderRadius: '6px', color: "var(--text-main)" }}>
-                      <option value="STARTER">Starter Tier (2 Seats, 1,000 Msg/mo)</option>
-                      <option value="GROWTH">Growth Tier (5 Seats, 5,000 Msg/mo, Grounded AI)</option>
-                      <option value="PRO">Professional Tier (10 Seats, 15,000 Msg/mo, Multi-Agent)</option>
-                      <option value="ENTERPRISE">Enterprise Tier (25+ Seats, Custom Limits)</option>
-                    </select>
-                  </div>
-
-                  <div style={{ background: "var(--bg-card)", border: "1px solid var(--border)", padding: '1rem', borderRadius: '8px', fontSize: '0.825rem', color: "var(--text-muted)" }}>
-                    <div style={{ fontWeight: 700, color: "var(--text-main)", marginBottom: '0.35rem' }}>Plan Entitlements Included:</div>
-                    <ul style={{ margin: 0, paddingLeft: '1.25rem' }}>
-                      <li>Multi-tenant isolated CRM &amp; contact timeline</li>
-                      <li>Shared WhatsApp Inbox &amp; human handover</li>
-                      <li>Client-managed Meta Cloud API connection</li>
-                      <li>{plan === 'STARTER' ? 'Rule-based bot' : 'Grounded Gemini AI Assistant'}</li>
-                    </ul>
-                  </div>
-                </div>
-              )}
-
-              {/* Step 4: Review */}
-              {step === 4 && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', background: "var(--bg-card)", padding: '1.25rem', borderRadius: '8px', border: "1px solid var(--border)", fontSize: '0.85rem' }}>
-                  <div style={{ fontWeight: 700, color: "var(--text-main)", borderBottom: "1px solid var(--border)", paddingBottom: '0.5rem' }}>
-                    Confirm Proposed Workspace Configuration:
-                  </div>
-
-                  <div style={{ display: 'grid', gridTemplateColumns: '120px 1fr', gap: '0.5rem' }}>
-                    <span style={{ color: "var(--text-muted)" }}>Client Name:</span>
-                    <strong style={{ color: "var(--text-main)" }}>{name}</strong>
-
-                    <span style={{ color: "var(--text-muted)" }}>Contact Email:</span>
-                    <span style={{ color: "var(--text-main)" }}>{contactEmail || 'None'}</span>
-
-                    <span style={{ color: "var(--text-muted)" }}>WhatsApp Number:</span><strong style={{color:"var(--text-main)"}}>{whatsappNumber}</strong>
-                    <span style={{ color: "var(--text-muted)" }}>Client Logo:</span>
-                    <span style={{ color: "var(--primary)" }}>{logoUrl || 'Default initials badge'}</span>
-
-                    <span style={{ color: "var(--text-muted)" }}>Administrator:</span>
-                    <strong style={{ color: "var(--text-main)" }}>{adminEmail}</strong>
-
-                    <span style={{ color: "var(--text-muted)" }}>Assigned Role:</span>
-                    <span className="badge badge-gray">Workspace Owner</span>
-
-                    <span style={{ color: "var(--text-muted)" }}>Plan Tier:</span>
-                    <span className="badge badge-green">{plan}</span>
-                  </div>
-
-                  <div style={{ fontSize: '0.75rem', color: "var(--text-muted)", marginTop: '0.5rem' }}>
-                    Upon confirmation, the workspace, subscription, and pre-provisioned administrator identity will be committed transactionally. An expiring activation link will be generated.
-                  </div>
-                </div>
-              )}
-
-              {/* Modal Navigation Buttons */}
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '1.75rem', borderTop: "1px solid var(--border)", paddingTop: '1rem' }}>
-                {step > 1 ? (
-                  <button type="button" onClick={() => setStep((s) => (s - 1) as any)} className="btn btn-secondary">
-                    &larr; Back
-                  </button>
-                ) : <div />}
-
-                {step < 4 ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (step === 1 && !name.trim()) {
-                        setError('Client business name is required.');
-                        return;
-                      }
-                      if (step === 1 && !/^\+[1-9][0-9]{7,14}$/.test(whatsappNumber.trim())) {setError('Enter a valid business WhatsApp number in international format, e.g. +919876543210.');return;}
-                      if (step === 2 && !adminEmail.trim()) {
-                        setError('Administrator email is required.');
-                        return;
-                      }
-                      setError(null);
-                      setStep((s) => (s + 1) as any);
-                    }}
-                    className="btn btn-primary"
-                  >
-                    Next Step &rarr;
-                  </button>
-                ) : (
-                  <button type="submit" disabled={saving} className="btn btn-primary" style={{ fontWeight: 800 }}>
-                    {saving ? 'Provisioning...' : 'Confirm & Provision Workspace'}
-                  </button>
-                )}
-              </div>
-            </form>
-
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '0.5rem', borderTop: "1px solid var(--border)", paddingTop: '1rem' }}>
+              <button type="button" onClick={() => setShowAddModal(false)} className="btn btn-secondary">
+                Cancel
+              </button>
+              <button type="submit" disabled={saving} className="btn btn-primary" style={{ fontWeight: 700 }}>
+                {saving ? 'Creating...' : 'Create Client'}
+              </button>
+            </div>
+          </form>
         </Modal>
       )}
 
@@ -625,6 +677,130 @@ export const PlatformTenantsPage: React.FC<{ onNavigate: (path: string) => void 
               Close
             </button>
 
+        </Modal>
+      )}
+
+      {/* Client Details & Meta Config Test Modal */}
+      {detailTenant && (
+        <Modal
+          title={detailTenant.name ? `Client Details — ${detailTenant.name}` : 'Client Details'}
+          onClose={() => setDetailTenant(null)}
+          maxWidth="660px"
+          zIndex={105}
+          style={{ background: "var(--bg-card)", border: "1px solid var(--border)", borderRadius: '12px', padding: '1.75rem', width: '100%', maxWidth: '660px' }}
+        >
+          {detailLoading && !detailTenant.name ? (
+            <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-muted)' }}>Loading client details...</div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+              {detailError && (
+                <div style={{ background: '#fff1f2', border: '1px solid #fecdd3', color: '#9f1239', padding: '0.75rem', borderRadius: '6px', fontSize: '0.85rem' }}>
+                  {detailError}
+                </div>
+              )}
+              {detailNotice && (
+                <div style={{ background: '#ecfdf5', border: '1px solid #a7f3d0', color: '#065f46', padding: '0.75rem', borderRadius: '6px', fontSize: '0.85rem' }}>
+                  {detailNotice}
+                </div>
+              )}
+
+              {/* Entered Client Details */}
+              <div style={{ background: 'var(--bg-card-hover)', border: '1px solid var(--border)', borderRadius: '8px', padding: '1rem' }}>
+                <div style={{ fontWeight: 700, fontSize: '0.85rem', marginBottom: '0.65rem', color: 'var(--text-main)' }}>Client Details</div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem 1rem', fontSize: '0.82rem' }}>
+                  <div><span style={{ color: 'var(--text-muted)' }}>Business Name:</span> <strong>{detailTenant.name}</strong></div>
+                  <div><span style={{ color: 'var(--text-muted)' }}>WhatsApp Number:</span> <strong>{detailTenant.whatsapp_number || '—'}</strong></div>
+                  <div><span style={{ color: 'var(--text-muted)' }}>Owner Email:</span> <strong>{detailTenant.owner_email || detailTenant.contact_email || '—'}</strong></div>
+                  <div><span style={{ color: 'var(--text-muted)' }}>Plan:</span> <strong>{detailTenant.plan_name || detailTenant.plan}</strong></div>
+                  <div><span style={{ color: 'var(--text-muted)' }}>Status:</span> <strong>{detailTenant.is_active ? 'Active' : 'Suspended'}</strong></div>
+                  <div><span style={{ color: 'var(--text-muted)' }}>Meta Status:</span> <strong>{detailMeta?.ready ? `Verified (${detailMeta.display_phone_number || detailTenant.whatsapp_number})` : (detailMeta?.reason || 'Not configured')}</strong></div>
+                </div>
+              </div>
+
+              {/* Meta Config (5 fields) */}
+              <form onSubmit={handleSaveDetailMeta} style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', border: '1px solid var(--border)', borderRadius: '8px', padding: '1rem' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <div style={{ fontWeight: 700, fontSize: '0.85rem', color: 'var(--text-main)' }}>Meta WhatsApp Config</div>
+                  <button
+                    type="button"
+                    onClick={handleVerifyDetailMeta}
+                    disabled={dVerifying || !detailMeta?.phone_number_id}
+                    className="btn btn-sm btn-secondary"
+                    title={!detailMeta?.phone_number_id ? 'Save Meta config first' : 'Verify Meta credentials'}
+                  >
+                    {dVerifying ? 'Verifying...' : 'Verify Meta Config'}
+                  </button>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, marginBottom: '0.25rem' }}>Phone Number ID *</label>
+                    <input type="text" required value={dPhoneId} onChange={(e) => setDPhoneId(e.target.value)} placeholder="1432169266641522" className="form-input" style={{ width: '100%', padding: '0.5rem 0.75rem', background: 'var(--bg-card-hover)', border: '1px solid var(--border)', borderRadius: '6px' }} />
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, marginBottom: '0.25rem' }}>Business Account ID (WABA) *</label>
+                    <input type="text" required value={dWabaId} onChange={(e) => setDWabaId(e.target.value)} placeholder="1170352185515741" className="form-input" style={{ width: '100%', padding: '0.5rem 0.75rem', background: 'var(--bg-card-hover)', border: '1px solid var(--border)', borderRadius: '6px' }} />
+                  </div>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, marginBottom: '0.25rem' }}>Access Token {detailMeta?.has_access_token ? `(Saved: ${detailMeta.access_token_masked})` : '*'}</label>
+                    <input type="password" value={dAccessToken} onChange={(e) => setDAccessToken(e.target.value)} placeholder={detailMeta?.has_access_token ? 'Leave blank to keep saved token' : 'EAA...'} className="form-input" style={{ width: '100%', padding: '0.5rem 0.75rem', background: 'var(--bg-card-hover)', border: '1px solid var(--border)', borderRadius: '6px' }} />
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, marginBottom: '0.25rem' }}>Verify Token</label>
+                    <input type="text" value={dVerifyToken} onChange={(e) => setDVerifyToken(e.target.value)} placeholder="mySecret123" className="form-input" style={{ width: '100%', padding: '0.5rem 0.75rem', background: 'var(--bg-card-hover)', border: '1px solid var(--border)', borderRadius: '6px' }} />
+                  </div>
+                </div>
+
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, marginBottom: '0.25rem' }}>Meta App Secret {detailMeta?.has_app_secret ? '(Saved)' : '*'}</label>
+                  <input type="password" value={dAppSecret} onChange={(e) => setDAppSecret(e.target.value)} placeholder={detailMeta?.has_app_secret ? 'Leave blank to keep saved secret' : 'App secret'} className="form-input" style={{ width: '100%', padding: '0.5rem 0.75rem', background: 'var(--bg-card-hover)', border: '1px solid var(--border)', borderRadius: '6px' }} />
+                </div>
+
+                <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                  <button type="submit" disabled={dSavingMeta} className="btn btn-primary btn-sm">
+                    {dSavingMeta ? 'Saving...' : 'Save Meta Config'}
+                  </button>
+                </div>
+              </form>
+
+              {/* Test Message Send */}
+              <form onSubmit={handleSendTestMessage} style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', border: '1px solid var(--border)', borderRadius: '8px', padding: '1rem' }}>
+                <div style={{ fontWeight: 700, fontSize: '0.85rem', color: 'var(--text-main)' }}>Test Config (Send Test WhatsApp Message)</div>
+                {!detailMeta?.phone_number_id && (
+                  <div style={{ fontSize: '0.78rem', color: 'var(--warning)' }}>
+                    Save the Meta WhatsApp Config above first before verifying or sending a test message.
+                  </div>
+                )}
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, marginBottom: '0.25rem' }}>Test Recipient *</label>
+                    <input type="tel" required pattern="\+[1-9][0-9]{7,14}" value={testRecipient} onChange={(e) => setTestRecipient(e.target.value)} placeholder="+919876543210" className="form-input" style={{ width: '100%', padding: '0.5rem 0.75rem', background: 'var(--bg-card-hover)', border: '1px solid var(--border)', borderRadius: '6px' }} />
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, marginBottom: '0.25rem' }}>Test Type</label>
+                    <select value={testMode} onChange={(e) => setTestMode(e.target.value as 'template' | 'text')} className="form-input" style={{ width: '100%', padding: '0.5rem 0.75rem', background: 'var(--bg-card-hover)', border: '1px solid var(--border)', borderRadius: '6px' }}>
+                      <option value="template">Template: hello_world (Works anytime)</option>
+                      <option value="text">Text Message (Requires 24h chat window)</option>
+                    </select>
+                  </div>
+                </div>
+                {testMode === 'text' && (
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, marginBottom: '0.25rem' }}>Message</label>
+                    <input type="text" value={testMessage} onChange={(e) => setTestMessage(e.target.value)} placeholder="Test message..." className="form-input" style={{ width: '100%', padding: '0.5rem 0.75rem', background: 'var(--bg-card-hover)', border: '1px solid var(--border)', borderRadius: '6px' }} />
+                  </div>
+                )}
+                <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                  <button type="submit" disabled={dSendingTest || !detailMeta?.phone_number_id} className="btn btn-primary btn-sm">
+                    {dSendingTest ? 'Sending...' : 'Send Test Message'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          )}
         </Modal>
       )}
 

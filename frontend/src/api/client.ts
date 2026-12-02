@@ -51,7 +51,9 @@ export async function fetchApi<T = any>(
   });
 
   if (response.status === 401) {
-    window.location.href = `/login/?next=${encodeURIComponent(window.location.pathname)}`;
+    const { pathname, search } = window.location;
+    const next = pathname === '/' ? '/app/' : `${pathname}${search}`;
+    window.location.href = `/login/?next=${encodeURIComponent(next)}`;
     throw new Error('Authentication required');
   }
 

@@ -23,6 +23,7 @@ def api_login_required(view_func):
     return _wrapped
 
 from django.contrib.auth.models import User
+from django.core.exceptions import ValidationError
 from django.utils import timezone
 from django.utils.text import slugify
 from django.db import transaction, IntegrityError
@@ -39,6 +40,7 @@ from apps.tenants.models import (
 from apps.tenants.capabilities import (
     can_access_capability, can_perform_action, CAPABILITY_REGISTRY
 )
+from apps.tenants.platform_auth import require_platform_area
 from apps.tenants.context import set_current_tenant, clear_current_tenant, user_can_manage_tenant
 from apps.chatbot.models import (
     Customer, Conversation, Message, ConversationStatus,
@@ -46,6 +48,7 @@ from apps.chatbot.models import (
 )
 from apps.bookings.models import Booking, BookingStatus
 from apps.services.models import Service, PriceType
+from apps.dashboard.forms import ServiceForm
 from apps.business.models import BusinessProfile
 from apps.knowledge_base.models import FAQ, KnowledgeDocument, DocumentCategory
 from apps.whatsapp.models import WhatsAppConfig, WhatsAppDelivery, WhatsAppBusinessProfile
@@ -1561,6 +1564,29 @@ def bookings_list_api(request):
 # 5. SERVICES & CATALOG APIS
 # =====================================================================
 
+def _service_limit_error(tenant):
+    if tenant and Service.objects.filter(tenant=tenant, is_active=True).count() >= tenant.effective_max_services:
+        return JsonResponse({'error': f'Service limit reached ({tenant.effective_max_services} services). Upgrade plan.'}, status=400)
+    return None
+
+
+def _service_validation_error(fields):
+    error = ' '.join(message for messages in fields.values() for message in messages)
+    return JsonResponse({'error': error, 'fields': fields}, status=400)
+
+
+def _sync_catalog_service(service):
+    from apps.knowledge_base.synchronization import KnowledgeSynchronizer
+
+    def sync():
+        try:
+            KnowledgeSynchronizer.sync_service(service)
+        except Exception:
+            logger.warning('Could not sync catalog service %s', service.pk, exc_info=True)
+
+    transaction.on_commit(sync)
+
+
 @api_login_required
 @require_http_methods(['GET', 'POST'])
 def services_api(request):
@@ -1571,14 +1597,30 @@ def services_api(request):
     if not allowed:
         return JsonResponse({'error': 'Permission Denied', 'reason': reason}, status=403)
 
+    return _service_catalog(request, tenant)
+
+
+@require_platform_area('services')
+@require_GET
+def platform_service_clients_api(request):
+    clients = Tenant.objects.filter(is_active=True).order_by('name', 'id').values('id', 'name', 'slug')
+    return JsonResponse({'clients': list(clients)})
+
+
+@require_platform_area('services')
+@require_http_methods(['GET', 'POST'])
+def platform_service_catalog_api(request, tenant_id):
+    tenant = Tenant.objects.filter(pk=tenant_id, is_active=True).first()
+    if tenant is None:
+        return JsonResponse({'error': 'Active client workspace not found.'}, status=404)
+    return _service_catalog(request, tenant)
+
+
+def _service_catalog(request, tenant):
     if request.method == 'GET':
-        if tenant:
-            qs = Service.objects.filter(tenant=tenant, is_active=True).order_by('id')
-        else:
-            if not Tenant.objects.exists():
-                qs = Service.objects.filter(is_active=True).order_by('id')
-            else:
-                qs = Service.objects.none()
+        qs = Service.objects.filter(tenant=tenant).order_by('id')
+        if request.GET.get('include_inactive') != '1':
+            qs = qs.filter(is_active=True)
 
         services = [
             {
@@ -1588,7 +1630,8 @@ def services_api(request):
                 'category': s.category,
                 'price_type': s.price_type,
                 'price_type_display': s.get_price_type_display(),
-                'price_amount': str(s.price_amount) if s.price_amount else None,
+                'price_amount': str(s.price_amount) if s.price_amount is not None else None,
+                'max_price': str(s.max_price) if s.max_price is not None else None,
                 'formatted_price': s.formatted_price,
                 'currency': s.currency,
                 'contact_number': s.contact_number or '',
@@ -1599,32 +1642,63 @@ def services_api(request):
         ]
         return JsonResponse({'services': services, 'results': services, 'count': len(services)})
 
-    # POST: Create service
-    if tenant:
-        current_count = Service.objects.filter(tenant=tenant, is_active=True).count()
-        if current_count >= tenant.effective_max_services:
-            return JsonResponse({
-                'error': f"Service limit reached ({tenant.effective_max_services} services). Upgrade plan."
-            }, status=400)
+    data = _parse_body(request)
+    if not isinstance(data, dict):
+        return JsonResponse({'error': 'Expected a service object.'}, status=400)
+    form = ServiceForm({
+        'category': 'Standard Service', 'price_type': PriceType.FIXED, 'currency': 'INR',
+        **data, 'is_active': True,
+    }, instance=Service(tenant=tenant))
+    if not form.is_valid():
+        return _service_validation_error(dict(form.errors))
+
+    try:
+        with transaction.atomic():
+            if tenant:
+                tenant = Tenant.objects.select_for_update().filter(pk=tenant.pk, is_active=True).first()
+                if tenant is None:
+                    return JsonResponse({'error': 'Active client workspace not found.'}, status=404)
+            limit_error = _service_limit_error(tenant)
+            if limit_error is not None:
+                return limit_error
+            service = form.save()
+            _sync_catalog_service(service)
+    except ValidationError as exc:
+        return _service_validation_error(exc.message_dict)
+    return JsonResponse({'status': 'created', 'service': {'id': service.id, 'name': service.name}}, status=201)
+
+
+@api_login_required
+@require_http_methods(['PATCH'])
+@transaction.atomic
+def service_availability_api(request, service_id):
+    tenant = getattr(request, 'tenant', None)
+    allowed, reason = can_perform_action(request.user, tenant, 'services', 'edit')
+    if not allowed:
+        return JsonResponse({'error': 'Permission Denied', 'reason': reason}, status=403)
 
     data = _parse_body(request)
-    name = data.get('name', '').strip()
-    if not name:
-        return JsonResponse({'error': 'Service name is required.'}, status=400)
+    is_active = data.get('is_active') if isinstance(data, dict) else None
+    if not isinstance(is_active, bool):
+        return JsonResponse({'error': 'is_active must be true or false.'}, status=400)
 
-    price_amount = data.get('price_amount')
-    service = Service.objects.create(
-        tenant=tenant,
-        name=name,
-        category=data.get('category', 'Standard Service'),
-        price_type=data.get('price_type', PriceType.FIXED),
-        price_amount=Decimal(str(price_amount)) if price_amount else None,
-        currency=data.get('currency', 'INR'),
-        contact_number=data.get('contact_number', ''),
-        description=data.get('description', ''),
-        is_active=True
-    )
-    return JsonResponse({'status': 'created', 'service': {'id': service.id, 'name': service.name}}, status=201)
+    if tenant:
+        tenant = Tenant.objects.select_for_update().get(pk=tenant.pk)
+    service = Service.objects.select_for_update().filter(pk=service_id, tenant=tenant).first()
+    if service is None:
+        return JsonResponse({'error': 'Service not found.'}, status=404)
+    if service.is_active != is_active:
+        if is_active:
+            limit_error = _service_limit_error(tenant)
+            if limit_error is not None:
+                return limit_error
+        service.is_active = is_active
+        try:
+            service.save(update_fields=['is_active', 'updated_at'])
+        except ValidationError as exc:
+            return _service_validation_error(exc.message_dict)
+        _sync_catalog_service(service)
+    return JsonResponse({'id': service.id, 'is_active': service.is_active})
 
 
 # =====================================================================
@@ -2061,7 +2135,7 @@ def whatsapp_settings_api(request):
     phone_id = data.get('phone_number_id', '').strip()
     waba_id = data.get('business_account_id', '').strip()
     token = data.get('access_token', '').strip()
-    verify_tok = data.get('webhook_verify_token', '').strip()
+    verify_tok = (data.get('webhook_verify_token') or data.get('verify_token') or '').strip()
     app_id = data.get('app_id', '').strip()
     app_secret = data.get('app_secret', '').strip()
     enabled = data.get('is_enabled', True)
@@ -2348,6 +2422,25 @@ def platform_tenants_api(request):
         return JsonResponse({'error': 'Select a valid subscription plan.'}, status=400)
     legacy_plan = plan_tier.code.upper() if plan_tier.code.upper() in ('PRO', 'ENTERPRISE') else 'STARTER'
 
+    meta_raw = data.get('meta_config') if isinstance(data.get('meta_config'), dict) else data
+    meta_phone_id = str(meta_raw.get('phone_number_id') or '').strip()
+    meta_waba_id = str(meta_raw.get('business_account_id') or '').strip()
+    meta_access_token = str(meta_raw.get('access_token') or '').strip()
+    meta_verify_token = str(meta_raw.get('verify_token') or meta_raw.get('webhook_verify_token') or '').strip()
+    meta_app_secret = str(meta_raw.get('app_secret') or '').strip()
+    has_any_meta = any((meta_phone_id, meta_waba_id, meta_access_token, meta_verify_token, meta_app_secret))
+
+    if meta_phone_id and not meta_phone_id.isdigit():
+        return JsonResponse({'error': 'Meta Phone Number ID must be numeric.'}, status=400)
+    if meta_waba_id and not meta_waba_id.isdigit():
+        return JsonResponse({'error': 'Meta Business Account ID must be numeric.'}, status=400)
+    if len(meta_app_secret) > 120:
+        return JsonResponse({'error': 'Meta App Secret must be 120 characters or fewer.'}, status=400)
+    if meta_phone_id and WhatsAppConfig.objects.filter(phone_number_id=meta_phone_id).exists():
+        return JsonResponse({'error': f"Phone Number ID '{meta_phone_id}' is already connected to another client workspace."}, status=409)
+    if meta_waba_id and WhatsAppConfig.objects.filter(business_account_id=meta_waba_id).exists():
+        return JsonResponse({'error': f"Business Account ID '{meta_waba_id}' is already registered to another client workspace."}, status=409)
+
     try:
         with transaction.atomic():
             tenant = Tenant.objects.create(
@@ -2454,6 +2547,18 @@ def platform_tenants_api(request):
                 },
             )
 
+            if has_any_meta:
+                all_meta_present = all((meta_phone_id, meta_waba_id, meta_access_token, meta_verify_token, meta_app_secret))
+                WhatsAppConfig.objects.create(
+                    tenant=tenant,
+                    phone_number_id=meta_phone_id,
+                    business_account_id=meta_waba_id,
+                    access_token=meta_access_token,
+                    verify_token=meta_verify_token,
+                    app_secret=meta_app_secret,
+                    is_enabled=all_meta_present,
+                )
+
             TenantAuditLog.objects.create(
                 tenant=tenant,
                 actor=request.user,
@@ -2465,6 +2570,7 @@ def platform_tenants_api(request):
     except IntegrityError:
         return JsonResponse({'error': 'This WhatsApp number or workspace identity was claimed concurrently. Use a unique client number and retry.'}, status=409)
 
+    meta_state = meta_setup_state(tenant)
     return JsonResponse({
         'status': 'provisioned',
         'tenant': {
@@ -2475,8 +2581,8 @@ def platform_tenants_api(request):
             'logo_source_url': '' if (tenant.logo_url or '').startswith('s3://') else (tenant.logo_url or ''),
             'owner_username': owner_user.username,
             'whatsapp_number': tenant.whatsapp_number,
-            'meta_setup_required': True,
-            'meta_setup_ready': False,
+            'meta_setup_required': meta_state['required'],
+            'meta_setup_ready': meta_state['ready'],
         },
         'activation_url': activation_url,
         'message': f"Client workspace '{tenant.name}' provisioned successfully."
@@ -2663,6 +2769,166 @@ def platform_staff_request_action_api(request, request_id, action):
         return JsonResponse({'status': 'rejected', 'message': 'Staff request rejected.'})
 
     return JsonResponse({'error': f"Unknown action '{action}'."}, status=400)
+
+
+@api_login_required
+@require_http_methods(['GET', 'POST'])
+def platform_tenant_details_api(request, tenant_id):
+    """Super Admin: view entered client details & Meta config, or update client's 5-field Meta config."""
+    if not request.user.is_superuser:
+        return JsonResponse({'error': 'Platform Superadmin access required.'}, status=403)
+
+    tenant = get_object_or_404(Tenant, id=tenant_id)
+    config = WhatsAppConfig.objects.filter(tenant=tenant).first()
+
+    if request.method == 'GET':
+        owner_m = tenant.memberships.filter(role=TenantRole.OWNER, is_active=True).select_related('user').first()
+        sub = getattr(tenant, 'subscription', None)
+        plan_obj = sub.effective_plan if sub else None
+        meta_state = meta_setup_state(tenant)
+        return JsonResponse({
+            'tenant': {
+                'id': tenant.id,
+                'name': tenant.name,
+                'slug': tenant.slug,
+                'whatsapp_number': tenant.whatsapp_number,
+                'contact_email': tenant.contact_email,
+                'contact_phone': tenant.contact_phone,
+                'plan': plan_obj.code if plan_obj else tenant.plan,
+                'plan_name': plan_obj.name if plan_obj else tenant.get_plan_display(),
+                'is_active': tenant.is_active,
+                'outbound_paused': tenant.outbound_paused,
+                'owner_username': owner_m.user.username if owner_m else '',
+                'owner_email': owner_m.user.email if owner_m else '',
+                'created_at': tenant.created_at.isoformat(),
+            },
+            'meta': {
+                **meta_state,
+                'is_enabled': bool(config and config.is_enabled),
+                'phone_number_id': config.phone_number_id if config else '',
+                'business_account_id': config.business_account_id if config else '',
+                'verify_token': config.verify_token if config else '',
+                'access_token_masked': ('••••••••' + config.access_token[-4:]) if (config and config.access_token) else '',
+                'has_access_token': bool(config and config.access_token),
+                'has_app_secret': bool(config and config.app_secret),
+                'connection_verified_at': config.connection_verified_at.isoformat() if (config and config.connection_verified_at) else None,
+                'verified_display_phone_number': config.verified_display_phone_number if config else '',
+                'webhook_url': request.build_absolute_uri('/api/whatsapp/webhook/'),
+            },
+        })
+
+    data = _parse_body(request)
+    phone_id = str(data.get('phone_number_id') or '').strip()
+    waba_id = str(data.get('business_account_id') or '').strip()
+    token = str(data.get('access_token') or '').strip()
+    verify_tok = str(data.get('verify_token') or data.get('webhook_verify_token') or '').strip()
+    app_secret = str(data.get('app_secret') or '').strip()
+
+    if not phone_id or not phone_id.isdigit():
+        return JsonResponse({'error': 'A valid numeric Phone Number ID is required.'}, status=400)
+    if not waba_id or not waba_id.isdigit():
+        return JsonResponse({'error': 'A valid numeric Business Account ID (WABA) is required.'}, status=400)
+    if len(app_secret) > 120:
+        return JsonResponse({'error': 'Meta App Secret must be 120 characters or fewer.'}, status=400)
+
+    existing_phone = WhatsAppConfig.objects.filter(phone_number_id=phone_id).exclude(tenant=tenant).select_related('tenant').first()
+    if existing_phone and existing_phone.tenant:
+        return JsonResponse({'error': f"Phone Number ID '{phone_id}' is already connected to '{existing_phone.tenant.name}'."}, status=409)
+    existing_waba = WhatsAppConfig.objects.filter(business_account_id=waba_id).exclude(tenant=tenant).select_related('tenant').first()
+    if existing_waba and existing_waba.tenant:
+        return JsonResponse({'error': f"Business Account ID '{waba_id}' is already connected to '{existing_waba.tenant.name}'."}, status=409)
+
+    try:
+        with transaction.atomic():
+            if not config:
+                config = WhatsAppConfig.objects.create(
+                    tenant=tenant,
+                    phone_number_id=phone_id,
+                    business_account_id=waba_id,
+                    access_token=token,
+                    verify_token=verify_tok,
+                    app_secret=app_secret,
+                    is_enabled=all((phone_id, waba_id, token, verify_tok, app_secret)),
+                )
+            else:
+                config.phone_number_id = phone_id
+                config.business_account_id = waba_id
+                if token and not token.startswith('••'):
+                    config.access_token = token
+                if verify_tok:
+                    config.verify_token = verify_tok
+                if app_secret:
+                    config.app_secret = app_secret
+                config.is_enabled = all((config.phone_number_id, config.business_account_id, config.access_token, config.verify_token, config.app_secret))
+                config.save()
+    except IntegrityError:
+        return JsonResponse({'error': 'This Meta Phone Number ID or Business Account ID is already claimed by another client.'}, status=409)
+
+    TenantAuditLog.objects.create(
+        tenant=tenant,
+        actor=request.user,
+        action=AuditLogAction.TENANT_STATUS_CHANGED,
+        summary=f"Meta WhatsApp config updated by Super Admin @{request.user.username}",
+        details={'phone_number_id': phone_id, 'business_account_id': waba_id},
+    )
+    return JsonResponse({'status': 'saved', 'message': 'Client Meta configuration saved.', 'meta': meta_setup_state(tenant)})
+
+
+@api_login_required
+@require_POST
+def platform_tenant_meta_verify_api(request, tenant_id):
+    """Super Admin: verify a client's Meta WhatsApp Cloud API credentials without sending a message."""
+    if not request.user.is_superuser:
+        return JsonResponse({'error': 'Platform Superadmin access required.'}, status=403)
+
+    tenant = get_object_or_404(Tenant, id=tenant_id)
+    config = WhatsAppConfig.objects.filter(tenant=tenant).first()
+    if not config:
+        return JsonResponse({'status': 'error', 'provider_status': 'FAILED', 'message': 'Configure Meta credentials first.'}, status=400)
+    try:
+        state = verify_meta_connection(tenant, config)
+    except ValueError as exc:
+        return JsonResponse({'status': 'error', 'provider_status': 'FAILED', 'message': str(exc), **meta_setup_state(tenant)}, status=400)
+    return JsonResponse({'status': 'ok', 'provider_status': 'VERIFIED', 'message': 'Meta verified this client phone number and business account.', **state})
+
+
+@api_login_required
+@require_POST
+def platform_tenant_meta_test_send_api(request, tenant_id):
+    """Super Admin: verify (if needed) and send a test WhatsApp message using the client's config."""
+    if not request.user.is_superuser:
+        return JsonResponse({'error': 'Platform Superadmin access required.'}, status=403)
+
+    tenant = get_object_or_404(Tenant, id=tenant_id)
+    config = WhatsAppConfig.objects.filter(tenant=tenant).first()
+    if not config:
+        return JsonResponse({'status': 'error', 'message': 'Configure Meta credentials first.'}, status=400)
+
+    data = _parse_body(request)
+    recipient_phone = str(data.get('recipient_phone') or '').strip()
+    mode = str(data.get('mode') or 'template').strip().lower()
+    message_text = str(data.get('message') or f"Test message from {tenant.name} WhatsApp configuration.").strip()
+    if not valid_whatsapp_number(recipient_phone):
+        return JsonResponse({'error': 'Enter a valid test recipient phone number in E.164 format (e.g. +919876543210).'}, status=400)
+
+    if not config.connection_verified_at:
+        try:
+            verify_meta_connection(tenant, config)
+        except ValueError as exc:
+            return JsonResponse({'status': 'error', 'message': f"Meta verification failed: {exc}"}, status=400)
+
+    from apps.whatsapp.whatsapp_client import WhatsAppClient
+    if mode == 'text':
+        ok, result = WhatsAppClient.send_text_message(recipient_phone, message_text, tenant=tenant)
+    else:
+        ok, result = WhatsAppClient.send_template_message(recipient_phone, 'hello_world', language='en_US', tenant=tenant)
+    if not ok:
+        return JsonResponse({'status': 'error', 'message': result or 'Failed to send test message.'}, status=400)
+    return JsonResponse({
+        'status': 'sent',
+        'message': f"Test message sent to {recipient_phone}.",
+        'provider_message_id': result,
+    })
 
 
 @api_login_required

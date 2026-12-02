@@ -4,7 +4,8 @@ import { Service } from '../types';
 import { fetchApi } from '../api/client';
 import { Plus, Phone } from 'lucide-react';
 
-export const ServicesPage: React.FC = () => {
+export const ServicesPage: React.FC<{ client?: { id: number; name: string } }> = ({ client }) => {
+  const endpoint = client ? `/api/platform/tenants/${client.id}/services/` : '/api/services/';
   const [services, setServices] = useState<Service[]>([]);
   const [loading, setLoading] = useState(true);
   const [showAddModal, setShowAddModal] = useState(false);
@@ -13,19 +14,24 @@ export const ServicesPage: React.FC = () => {
   const [name, setName] = useState('');
   const [category, setCategory] = useState('Standard Service');
   const [priceType, setPriceType] = useState('FIXED');
-  const [priceAmount, setPriceAmount] = useState('999.00');
+  const [priceAmount, setPriceAmount] = useState('');
+  const [maxPrice, setMaxPrice] = useState('');
+  const [currency, setCurrency] = useState('INR');
   const [contactNumber, setContactNumber] = useState('');
   const [description, setDescription] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [catalogError, setCatalogError] = useState<string | null>(null);
+  const [updatingServiceId, setUpdatingServiceId] = useState<number | null>(null);
 
   const loadServices = async () => {
     try {
       setLoading(true);
-      const data = await fetchApi<{ services: Service[] }>('/api/services/');
+      setCatalogError(null);
+      const data = await fetchApi<{ services: Service[] }>(`${endpoint}?include_inactive=1`);
       setServices(data.services || []);
-    } catch (err) {
-      console.error(err);
+    } catch (err: any) {
+      setCatalogError(err?.reason || err?.error || 'Could not load the service catalog.');
     } finally {
       setLoading(false);
     }
@@ -35,14 +41,19 @@ export const ServicesPage: React.FC = () => {
     loadServices();
   }, []);
 
-  const handleToggle = async (serviceId: number) => {
+  const handleToggle = async (service: Service) => {
     try {
-      await fetchApi(`/services/${serviceId}/toggle/`, {
-        method: 'POST',
+      setUpdatingServiceId(service.id);
+      setCatalogError(null);
+      const updated = await fetchApi<Pick<Service, 'id' | 'is_active'>>(`/api/services/${service.id}/availability/`, {
+        method: 'PATCH',
+        body: JSON.stringify({ is_active: !service.is_active }),
       });
-      await loadServices();
+      setServices((current) => current.map((item) => item.id === updated.id ? { ...item, ...updated } : item));
     } catch (err: any) {
-      alert(err?.error || 'Could not toggle service');
+      setCatalogError(err?.reason || err?.error || 'Could not update service availability.');
+    } finally {
+      setUpdatingServiceId(null);
     }
   };
 
@@ -52,43 +63,57 @@ export const ServicesPage: React.FC = () => {
     try {
       setSaving(true);
       setError(null);
-      await fetchApi('/api/services/', {
+      await fetchApi(endpoint, {
         method: 'POST',
         body: JSON.stringify({
           name: name.trim(),
           category,
           price_type: priceType,
-          price_amount: priceAmount,
+          price_amount: priceType === 'INSPECTION_REQUIRED' ? null : priceAmount,
+          max_price: priceType === 'PRICE_RANGE' ? maxPrice : null,
+          currency: currency.trim().toUpperCase() || 'INR',
           contact_number: contactNumber.trim(),
           description: description.trim(),
         }),
       });
       setShowAddModal(false);
       setName('');
+      setCategory('Standard Service');
+      setPriceType('FIXED');
+      setPriceAmount('');
+      setMaxPrice('');
+      setCurrency('INR');
       setContactNumber('');
       setDescription('');
       await loadServices();
     } catch (err: any) {
-      setError(err?.error || 'Could not create service');
+      setError(err?.reason || err?.error || 'Could not create service');
     } finally {
       setSaving(false);
     }
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem', maxWidth: '80rem', margin: '0 auto' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem', width: '100%', minWidth: 0, maxWidth: '80rem', margin: '0 auto' }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <div>
-          <h1 style={{ fontSize: '1.5rem', fontWeight: 700, color: "var(--text-main)" }}>Services & Catalog</h1>
-          <p style={{ fontSize: '0.875rem', color: "var(--text-muted)" }}>
-            Offerings automatically grounded in AI bot replies and consultation bookings.
-          </p>
+          {client ? (
+            <h2 style={{ fontSize: '1.125rem', fontWeight: 650 }}>{client.name} catalog</h2>
+          ) : (
+            <>
+              <h1 style={{ fontSize: '1.5rem', fontWeight: 700 }}>Services & Catalog</h1>
+              <p style={{ fontSize: '0.875rem', color: 'var(--text-muted)' }}>
+                Offerings automatically grounded in AI bot replies and consultation bookings.
+              </p>
+            </>
+          )}
         </div>
-        <button onClick={() => setShowAddModal(true)} className="btn btn-primary">
+        <button onClick={() => { setError(null); setShowAddModal(true); }} className="btn btn-primary">
           <Plus size={16} /> Add Service
         </button>
       </div>
 
+      {catalogError && <p role="alert" style={{ color: 'var(--danger)' }}>{catalogError}</p>}
       <div className="table-container">
         <table className="custom-table">
           <thead>
@@ -99,14 +124,14 @@ export const ServicesPage: React.FC = () => {
               <th>Pricing Mode</th>
               <th>Amount</th>
               <th>Assigned WhatsApp Contact</th>
-              <th style={{ textAlign: 'right' }}>Actions</th>
+              {!client && <th style={{ textAlign: 'right' }}>Actions</th>}
             </tr>
           </thead>
           <tbody>
             {services.length === 0 ? (
               <tr>
-                <td colSpan={7} style={{ textAlign: 'center', padding: '2rem', color: "var(--text-muted)" }}>
-                  {loading ? 'Loading services...' : 'No services in catalog yet.'}
+                <td colSpan={client ? 6 : 7} style={{ textAlign: 'center', padding: '2rem', color: "var(--text-muted)" }}>
+                  {loading ? 'Loading services...' : catalogError ? 'Catalog unavailable.' : 'No services in catalog yet.'}
                 </td>
               </tr>
             ) : (
@@ -123,7 +148,7 @@ export const ServicesPage: React.FC = () => {
                   </td>
                   <td>{s.price_type_display}</td>
                   <td style={{ fontWeight: 600, color: "var(--primary)" }}>
-                    {s.price_amount ? `₹${Number(s.price_amount).toLocaleString()}` : 'Inspection / Quote'}
+                    {s.formatted_price}
                   </td>
                   <td>
                     {s.contact_number ? (
@@ -134,14 +159,15 @@ export const ServicesPage: React.FC = () => {
                       'Default Line'
                     )}
                   </td>
-                  <td style={{ textAlign: 'right' }}>
+                  {!client && <td style={{ textAlign: 'right' }}>
                     <button
-                      onClick={() => handleToggle(s.id)}
+                      onClick={() => handleToggle(s)}
+                      disabled={updatingServiceId !== null}
                       className={`btn btn-sm ${s.is_active ? 'btn-secondary' : 'btn-primary'}`}
                     >
                       {s.is_active ? 'Deactivate' : 'Activate'}
                     </button>
-                  </td>
+                  </td>}
                 </tr>
               ))
             )}
@@ -150,26 +176,31 @@ export const ServicesPage: React.FC = () => {
       </div>
 
       {showAddModal && (
-        <Modal title={"Add Catalog Service"} onClose={() => setShowAddModal(false)}>
+        <Modal title={client ? `Add service for ${client.name}` : 'Add Catalog Service'} onClose={() => setShowAddModal(false)}>
             
             <form onSubmit={handleCreate} style={{ padding: '1.25rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-              {error && <div style={{ color: "var(--danger)", fontSize: '0.85rem' }}>{error}</div>}
+              {error && <div role="alert" style={{ color: "var(--danger)", fontSize: '0.85rem' }}>{error}</div>}
               <div>
-                <label style={{ fontSize: '0.8rem', color: "var(--text-muted)", display: 'block', marginBottom: '0.35rem' }}>Service Name *</label>
+                <label htmlFor="service-name" style={{ fontSize: '0.8rem', color: "var(--text-muted)", display: 'block', marginBottom: '0.35rem' }}>Service Name *</label>
                 <input
+                  id="service-name"
                   type="text"
                   required
+                  maxLength={150}
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   className="input-field"
-                  placeholder="e.g. AC Deep Cleaning Service"
+                  placeholder="e.g. Equipment installation"
                 />
               </div>
 
               <div>
-                <label style={{ fontSize: '0.8rem', color: "var(--text-muted)", display: 'block', marginBottom: '0.35rem' }}>Category</label>
+                <label htmlFor="service-category" style={{ fontSize: '0.8rem', color: "var(--text-muted)", display: 'block', marginBottom: '0.35rem' }}>Category</label>
                 <input
+                  id="service-category"
                   type="text"
+                  required
+                  maxLength={100}
                   value={category}
                   onChange={(e) => setCategory(e.target.value)}
                   className="input-field"
@@ -178,34 +209,54 @@ export const ServicesPage: React.FC = () => {
               </div>
 
               <div>
-                <label style={{ fontSize: '0.8rem', color: "var(--text-muted)", display: 'block', marginBottom: '0.35rem' }}>Price Type</label>
-                <select value={priceType} onChange={(e) => setPriceType(e.target.value)} className="input-field">
+                <label htmlFor="service-price-type" style={{ fontSize: '0.8rem', color: "var(--text-muted)", display: 'block', marginBottom: '0.35rem' }}>Price Type</label>
+                <select id="service-price-type" value={priceType} onChange={(e) => setPriceType(e.target.value)} className="input-field">
                   <option value="FIXED">Fixed Price</option>
                   <option value="STARTING_FROM">Starting From</option>
+                  <option value="PRICE_RANGE">Price Range</option>
                   <option value="INSPECTION_REQUIRED">Inspection Required</option>
-                  <option value="CUSTOM_QUOTE">Custom Quote</option>
                 </select>
               </div>
 
-              <div>
-                <label style={{ fontSize: '0.8rem', color: "var(--text-muted)", display: 'block', marginBottom: '0.35rem' }}>Price Amount (INR)</label>
-                <input
-                  type="number"
-                  value={priceAmount}
-                  onChange={(e) => setPriceAmount(e.target.value)}
-                  className="input-field"
-                />
-              </div>
+              {priceType !== 'INSPECTION_REQUIRED' && (
+                <>
+                  <div>
+                    <label htmlFor="service-price">{priceType === 'PRICE_RANGE' ? 'Minimum price' : 'Price amount'}</label>
+                    <input id="service-price" type="number" min="0.01" step="0.01" required
+                      value={priceAmount} onChange={(e) => setPriceAmount(e.target.value)} className="input-field" />
+                  </div>
+                  {priceType === 'PRICE_RANGE' && (
+                    <div>
+                      <label htmlFor="service-max-price">Maximum price</label>
+                      <input id="service-max-price" type="number" min={priceAmount || '0.01'} step="0.01" required
+                        value={maxPrice} onChange={(e) => setMaxPrice(e.target.value)} className="input-field" />
+                    </div>
+                  )}
+                  <div>
+                    <label htmlFor="service-currency">Currency</label>
+                    <input id="service-currency" type="text" maxLength={10} required
+                      value={currency} onChange={(e) => setCurrency(e.target.value)} className="input-field" />
+                  </div>
+                </>
+              )}
 
               <div>
-                <label style={{ fontSize: '0.8rem', color: "var(--text-muted)", display: 'block', marginBottom: '0.35rem' }}>Direct WhatsApp Number</label>
+                <label htmlFor="service-contact" style={{ fontSize: '0.8rem', color: "var(--text-muted)", display: 'block', marginBottom: '0.35rem' }}>Direct WhatsApp Number</label>
                 <input
-                  type="text"
+                  id="service-contact"
+                  type="tel"
+                  maxLength={30}
                   value={contactNumber}
                   onChange={(e) => setContactNumber(e.target.value)}
                   className="input-field"
                   placeholder="+919876543210 (Optional specialized line)"
                 />
+              </div>
+
+              <div>
+                <label htmlFor="service-description">Description</label>
+                <textarea id="service-description" value={description} onChange={(e) => setDescription(e.target.value)}
+                  className="input-field" rows={3} />
               </div>
 
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '0.5rem' }}>

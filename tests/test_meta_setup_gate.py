@@ -168,4 +168,147 @@ def test_provisioning_integrity_race_returns_conflict_without_partial_client(cli
     response = client.post(reverse('api-platform-tenants'), {'name':'Raced client', 'admin_email':'raced@example.com', 'whatsapp_number':'+919876543210'}, content_type='application/json')
     assert response.status_code == 409
     assert not Tenant.objects.filter(name='Raced client').exists()
+
+
+def test_verification_succeeds_without_app_id(monkeypatch):
+    from apps.tenants.meta_setup import verify_meta_connection, meta_setup_state
+    tenant = Tenant.objects.create(name='NoAppId', slug='no-app-id', requires_meta_setup=True, whatsapp_number='+919876543219')
+    TenantSubscription.objects.create(tenant=tenant, status=SubscriptionStatus.ACTIVE)
+    config = WhatsAppConfig.objects.create(
+        tenant=tenant,
+        is_enabled=True,
+        phone_number_id='111222333444',
+        business_account_id='555666777888',
+        access_token='token',
+        verify_token='verify',
+        app_secret='secret',
+    )
+    class Response:
+        status_code = 200
+        def __init__(self, data): self.data = data
+        def json(self): return self.data
+    responses = iter([
+        Response({'id': config.phone_number_id, 'display_phone_number': '+91 98765 43219'}),
+        Response({'data': [{'id': config.phone_number_id}]}),
+    ])
+    monkeypatch.setattr('apps.tenants.meta_setup.requests.get', lambda *a, **k: next(responses))
+    state = verify_meta_connection(tenant, config)
+    assert state['ready'] is True
+    assert meta_setup_state(tenant)['ready'] is True
+
+
+def test_multiple_clients_provisioned_with_isolated_meta_configs(client):
+    from django.urls import reverse
+    from apps.tenants.models import PlanTier
+    from apps.whatsapp.webhook_service import WebhookService
+    PlanTier.objects.get_or_create(code='basic', defaults={'name': 'Basic'})
+    superuser = User.objects.create_superuser(username='super-multi', email='super-multi@example.com', password='secret')
+    client.force_login(superuser)
+
+    r1 = client.post(reverse('api-platform-tenants'), {
+        'name': 'Client Alpha',
+        'admin_email': 'alpha@example.com',
+        'whatsapp_number': '+919876540001',
+        'meta_config': {
+            'access_token': 'token_alpha',
+            'phone_number_id': '100000000001',
+            'business_account_id': '200000000001',
+            'verify_token': 'verify_alpha',
+            'app_secret': 'secret_alpha',
+        },
+    }, content_type='application/json')
+    assert r1.status_code == 201
+
+    r2 = client.post(reverse('api-platform-tenants'), {
+        'name': 'Client Beta',
+        'admin_email': 'beta@example.com',
+        'whatsapp_number': '+919876540002',
+        'meta_config': {
+            'access_token': 'token_beta',
+            'phone_number_id': '100000000002',
+            'business_account_id': '200000000002',
+            'verify_token': 'verify_beta',
+            'app_secret': 'secret_beta',
+        },
+    }, content_type='application/json')
+    assert r2.status_code == 201
+
+    # Duplicate phone_number_id across clients is rejected
+    r_dup = client.post(reverse('api-platform-tenants'), {
+        'name': 'Client Gamma',
+        'admin_email': 'gamma@example.com',
+        'whatsapp_number': '+919876540003',
+        'meta_config': {
+            'phone_number_id': '100000000001',
+        },
+    }, content_type='application/json')
+    assert r_dup.status_code == 409
+    assert not Tenant.objects.filter(name='Client Gamma').exists()
+
+    t1 = Tenant.objects.get(name='Client Alpha')
+    t2 = Tenant.objects.get(name='Client Beta')
+    assert WebhookService.resolve_tenant_from_payload({'entry': [{'id': '200000000001', 'changes': [{'value': {'metadata': {'phone_number_id': '100000000001'}}}]}]}) == t1
+    assert WebhookService.resolve_tenant_from_payload({'entry': [{'id': '200000000002', 'changes': [{'value': {'metadata': {'phone_number_id': '100000000002'}}}]}]}) == t2
+
+
+def test_platform_client_details_verify_and_test_send(client, monkeypatch):
+    from django.urls import reverse
+    from apps.tenants.models import PlanTier
+    PlanTier.objects.get_or_create(code='basic', defaults={'name': 'Basic'})
+    superuser = User.objects.create_superuser(username='super-detail', email='super-detail@example.com', password='secret')
+    client.force_login(superuser)
+
+    create_res = client.post(reverse('api-platform-tenants'), {
+        'name': 'Detail Client',
+        'admin_email': 'detail@example.com',
+        'whatsapp_number': '+919876541111',
+    }, content_type='application/json')
+    assert create_res.status_code == 201
+    tenant_id = create_res.json()['tenant']['id']
+
+    # Save Meta config via Details endpoint
+    save_res = client.post(reverse('api-platform-tenant-details', args=[tenant_id]), {
+        'phone_number_id': '300000000001',
+        'business_account_id': '400000000001',
+        'access_token': 'detail_token',
+        'verify_token': 'detail_verify',
+        'app_secret': 'detail_secret',
+    }, content_type='application/json')
+    assert save_res.status_code == 200
+
+    # GET Details returns entered info and masked token
+    get_res = client.get(reverse('api-platform-tenant-details', args=[tenant_id]))
+    assert get_res.status_code == 200
+    body = get_res.json()
+    assert body['tenant']['name'] == 'Detail Client'
+    assert body['meta']['phone_number_id'] == '300000000001'
+    assert body['meta']['has_access_token'] is True
+
+    # Mock Meta verification + test send
+    class Response:
+        status_code = 200
+        def __init__(self, data): self.data = data
+        def json(self): return self.data
+
+    responses = iter([
+        Response({'id': '300000000001', 'display_phone_number': '+91 98765 41111'}),
+        Response({'data': [{'id': '300000000001'}]}),
+    ])
+    monkeypatch.setattr('apps.tenants.meta_setup.requests.get', lambda *a, **k: next(responses))
+    monkeypatch.setattr('apps.whatsapp.whatsapp_client.WhatsAppClient.send_template_message', classmethod(lambda cls, phone, name, language='en', parameters=None, tenant=None: (True, 'wamid.tpl123')))
+    monkeypatch.setattr('apps.whatsapp.whatsapp_client.WhatsAppClient.send_text_message', classmethod(lambda cls, phone, msg, tenant=None: (True, 'wamid.test123')))
+
+    send_res = client.post(reverse('api-platform-tenant-meta-test-send', args=[tenant_id]), {
+        'recipient_phone': '+919876542222',
+    }, content_type='application/json')
+    assert send_res.status_code == 200
+    assert send_res.json()['provider_message_id'] == 'wamid.tpl123'
+
+    text_res = client.post(reverse('api-platform-tenant-meta-test-send', args=[tenant_id]), {
+        'recipient_phone': '+919876542222',
+        'mode': 'text',
+        'message': 'Hello test',
+    }, content_type='application/json')
+    assert text_res.status_code == 200
+    assert text_res.json()['provider_message_id'] == 'wamid.test123'
     assert not User.objects.filter(email='raced@example.com').exists()

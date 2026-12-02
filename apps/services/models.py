@@ -108,15 +108,19 @@ class Service(models.Model):
     @property
     def formatted_price(self) -> str:
         symbol = "₹" if self.currency == "INR" else f"{self.currency} "
+
+        def format_amount(amount):
+            return f'{symbol}{amount:,.2f}'.removesuffix('.00')
+
         if self.price_type == PriceType.INSPECTION_REQUIRED:
             from apps.business.domain import is_it_business
             if is_it_business():
                 return 'Quote after requirements review'
             return "Inspection required"
         elif self.price_type == PriceType.STARTING_FROM:
-            return f"{symbol}{self.price_amount:,.0f} onwards"
+            return f"{format_amount(self.price_amount)} onwards"
         elif self.price_type == PriceType.FIXED:
-            return f"{symbol}{self.price_amount:,.0f}"
+            return format_amount(self.price_amount)
         elif self.price_type == PriceType.PRICE_RANGE:
-            return f"{symbol}{self.price_amount:,.0f} - {symbol}{self.max_price:,.0f}"
+            return f"{format_amount(self.price_amount)} - {format_amount(self.max_price)}"
         return "Contact shop"

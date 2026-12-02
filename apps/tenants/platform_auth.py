@@ -15,13 +15,13 @@ PLATFORM_ROLE_MATRIX = {
         'read': {
             'dashboard', 'tenants', 'onboarding', 'plans', 'billing',
             'operations', 'health', 'emails', 'smtp', 'users', 'support',
-            'audit', 'system_settings', 'staff_requests', 'outbound_pause',
+            'audit', 'system_settings', 'staff_requests', 'outbound_pause', 'services',
         },
         'write': {
             'dashboard', 'tenants', 'onboarding', 'plans', 'billing',
             'operations', 'health', 'health_leases', 'emails', 'smtp',
             'users', 'support', 'audit', 'system_settings', 'staff_requests',
-            'outbound_pause', 'inspect', 'operator_roles', 'session_revoke',
+            'outbound_pause', 'inspect', 'operator_roles', 'session_revoke', 'services',
         },
     },
     PlatformOperatorRole.SUPPORT: {

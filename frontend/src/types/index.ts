@@ -292,6 +292,8 @@ export interface Service {
   price_type: string;
   price_type_display: string;
   price_amount?: string | null;
+  max_price?: string | null;
+  formatted_price: string;
   currency: string;
   contact_number: string;
   description: string;

@@ -20,7 +20,7 @@ def meta_setup_state(tenant):
     subscription = TenantSubscription.objects.filter(tenant=tenant).first() if tenant else None
     required = bool(tenant and tenant.requires_meta_setup)
     reason = ''
-    if not config or not all((config.phone_number_id, config.business_account_id, config.access_token, config.verify_token, config.app_id, config.app_secret)):
+    if not config or not all((config.phone_number_id, config.business_account_id, config.access_token, config.verify_token, config.app_secret)):
         reason = 'Configure your Meta WhatsApp credentials.'
     elif not config.is_enabled:
         reason = 'Enable your Meta WhatsApp connection.'
@@ -43,7 +43,7 @@ def verify_meta_connection(tenant, config):
     config.connection_verified_at = None
     config.verified_display_phone_number = ''
     config.save(update_fields=['connection_verified_at', 'verified_display_phone_number'])
-    if not all((config.phone_number_id.isdigit(), config.business_account_id.isdigit(), config.access_token, config.verify_token, config.app_id, config.app_secret, config.is_enabled)):
+    if not all((config.phone_number_id.isdigit(), config.business_account_id.isdigit(), config.access_token, config.verify_token, config.app_secret, config.is_enabled)) or (config.app_id and not config.app_id.isdigit()):
         raise ValueError('Complete and enable your Meta configuration before verification.')
     subscription = TenantSubscription.objects.filter(tenant=tenant).first()
     if not subscription or subscription.status != 'ACTIVE' or subscription.start_date > timezone.localdate() or (subscription.end_date and subscription.end_date < timezone.localdate()):

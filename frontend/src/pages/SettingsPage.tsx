@@ -587,7 +587,7 @@ export const SettingsPage: React.FC = () => {
             )}
 
             <form onSubmit={handleSaveWhatsApp} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-              <label>Meta App ID<input aria-label="Meta App ID" className="input-field" value={appId} onChange={e=>setAppId(e.target.value)} placeholder="Your Meta app ID" /></label>
+              <label>Meta App ID (Optional)<input aria-label="Meta App ID" className="input-field" value={appId} onChange={e=>setAppId(e.target.value)} placeholder="Optional (for profile photo upload)" /></label>
               <label>Meta App Secret<PasswordInput visibilityLabel="Meta App Secret" aria-label="Meta App Secret" className="input-field" autoComplete="new-password" value={appSecret} onChange={e=>setAppSecret(e.target.value)} placeholder={settings?.app_secret_present?'Saved — leave blank to keep':'App secret for webhook signature verification'} /></label>
               <label style={{display:'flex',gap:8}}><input type="checkbox" checked={waEnabled} onChange={e=>setWaEnabled(e.target.checked)} />Enable WhatsApp messaging for this workspace</label>
               <p style={{fontSize:13,color:"var(--text-muted)",overflowWrap:'anywhere'}}>Meta callback URL: {settings?.webhook_url || window.location.origin+'/api/whatsapp/webhook/'}<br/>Subscribe your Meta app to WhatsApp messages, configure this callback and the verification token below, and use an access token belonging to this client account. Saving credentials does not complete Meta business verification or approve templates.</p>

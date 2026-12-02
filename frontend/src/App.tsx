@@ -10,6 +10,7 @@ import { DealsPage } from './pages/DealsPage';
 import { TasksPage } from './pages/TasksPage';
 import { BookingsPage } from './pages/BookingsPage';
 import { ServicesPage } from './pages/ServicesPage';
+import { PlatformServicesPage } from './pages/PlatformServicesPage';
 import { KnowledgePage } from './pages/KnowledgePage';
 import { TeamPage } from './pages/TeamPage';
 import { AccountProfile } from './components/settings/AccountProfile';
@@ -34,6 +35,7 @@ import { IntegrationsPage } from './pages/IntegrationsPage';
 import { PlatformSystemSettingsPage } from './pages/PlatformSystemSettingsPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { AlertCircle } from 'lucide-react';
+import { Toaster } from 'react-hot-toast';
 
 export const App: React.FC = () => {
   const { user, tenant, isInspecting, isLoading, error } = useAuth();
@@ -62,7 +64,7 @@ export const App: React.FC = () => {
       const cleanPath = currentPath.split('?')[0];
       if (setupLocked && !setupAllowedPaths.includes(cleanPath)) { navigate('/app/settings'); } else if (isPlatformUser && !isInspecting && !currentPath.startsWith('/app/platform/') && currentPath !== '/app/account') {
         navigate('/app/platform/dashboard');
-      } else if (currentPath === '/app' || currentPath === '/app/') {
+      } else if (currentPath === '/' || currentPath === '/app' || currentPath === '/app/') {
         if (isPlatformUser && !isInspecting) {
           navigate('/app/platform/dashboard');
         } else {
@@ -168,7 +170,7 @@ export const App: React.FC = () => {
       case '/app/bookings':
         return <BookingsPage />;
       case '/app/services':
-        return <ServicesPage />;
+        return <ServicesPage key={tenant?.id} />;
       case '/app/knowledge':
         return <KnowledgePage />;
       case '/app/team':
@@ -187,6 +189,10 @@ export const App: React.FC = () => {
         return <PlatformDashboardPage onNavigate={navigate} />;
       case '/app/platform/tenants':
         return <PlatformTenantsPage onNavigate={navigate} />;
+      case '/app/platform/services':
+        return (user?.platform_role ? user.platform_role === 'SUPER_ADMIN' : user?.is_superuser)
+          ? <PlatformServicesPage />
+          : <div role="alert">Super Admin access is required to manage client services.</div>;
       case '/app/platform/onboarding':
         return <PlatformOnboardingPage />;
       case '/app/platform/support':
@@ -209,6 +215,22 @@ export const App: React.FC = () => {
 
   return (
     <Shell currentPath={currentPath} onNavigate={navigate}>
+      <Toaster
+        position="top-right"
+        toastOptions={{
+          duration: 4000,
+          style: {
+            maxWidth: '420px',
+            wordBreak: 'break-word',
+            overflowWrap: 'anywhere',
+            fontSize: '0.875rem',
+            padding: '12px 16px',
+            borderRadius: '10px',
+            border: '1px solid var(--border)',
+            boxShadow: '0 10px 25px -5px rgba(0, 0, 0, 0.12)',
+          },
+        }}
+      />
       {renderContent()}
     </Shell>
   );

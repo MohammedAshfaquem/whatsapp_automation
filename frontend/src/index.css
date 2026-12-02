@@ -298,8 +298,5 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--primary); }
 select option { background: var(--bg-card); color: var(--text-main); }
 .account-profile form label { display: grid; gap: .45rem; font-size: .875rem; font-weight: 600; }
 .account-profile form { width: 100%; }
-.workspace-sidebar { background: var(--bg-card); }
-.workspace-sidebar summary:hover, .workspace-sidebar button:hover { background-color: var(--bg-card-hover); }
-.workspace-sidebar button[aria-current="page"] { box-shadow: inset 3px 0 var(--primary); font-weight: 700; }
 .workspace-header { background: var(--bg-card); }
 ::selection { background: #b9e9ce; color: #143b29; }
