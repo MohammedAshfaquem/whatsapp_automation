@@ -14,13 +14,54 @@ test('starts new clients with credentials and refreshes bootstrap only after act
  expect(screen.getByLabelText('Business WhatsApp number *')).toHaveValue('+919876543210');
  fireEvent.click(screen.getByRole('button',{name:'Verify and Unlock'}));await waitFor(()=>expect(reload).toHaveBeenCalledTimes(1));
 });
-test('client provisioning requires a separate business WhatsApp number',async()=>{
- render(<PlatformTenantsPage onNavigate={()=>{}}/>);fireEvent.click(await screen.findByRole('button',{name:/Provision Client Workspace/}));
- const input=screen.getByLabelText('Business WhatsApp number *');expect(input).toBeRequired();
- fireEvent.change(screen.getByPlaceholderText('e.g. Apex Hospital or Horizon Retail'),{target:{value:'Example'}});fireEvent.click(screen.getByRole('button',{name:/Next Step/}));expect(screen.getByText(/valid business WhatsApp number/)).toBeInTheDocument();
+test('client provisioning requires a valid business WhatsApp number', async () => {
+ render(<PlatformTenantsPage onNavigate={() => {}} />);
+ fireEvent.click(await screen.findByRole('button', { name: /Provision Client Workspace/ }));
+ const input = screen.getByLabelText('WhatsApp Number *');
+ expect(input).toBeRequired();
+ expect(input).toHaveAttribute('pattern', '\\+[1-9][0-9]{7,14}');
+ fireEvent.change(screen.getByPlaceholderText('e.g. Apex Dental Clinic'), { target: { value: 'Example' } });
+ fireEvent.change(screen.getByPlaceholderText('owner@client.com'), { target: { value: 'owner@example.com' } });
+ fireEvent.submit(screen.getByRole('button', { name: 'Create Client' }).closest('form')!);
+ expect(screen.getByText(/valid business WhatsApp number/)).toBeInTheDocument();
+ expect(api).not.toHaveBeenCalledWith('/api/platform/tenants/', expect.objectContaining({ method: 'POST' }));
 });
 
-test('provisioning posts business number separately from contact phone',async()=>{
- api.mockImplementation(async(url:any,options:any)=>options?.method==='POST'?{tenant:{name:'Example',owner_username:'owner'}}:{tenants:[]} as any);
- render(<PlatformTenantsPage onNavigate={()=>{}}/>);fireEvent.click(await screen.findByRole('button',{name:'Provision Client Workspace'}));fireEvent.change(screen.getByPlaceholderText('e.g. Apex Hospital or Horizon Retail'),{target:{value:'Example'}});fireEvent.change(screen.getByLabelText('Business WhatsApp number *'),{target:{value:'+919876543210'}});fireEvent.change(screen.getByPlaceholderText('+91 98765 43210'),{target:{value:'+919999999999'}});fireEvent.click(screen.getByRole('button',{name:/Next Step/}));fireEvent.change(screen.getByPlaceholderText('sarah@client.com'),{target:{value:'owner@example.com'}});fireEvent.click(screen.getByRole('button',{name:/Next Step/}));fireEvent.click(screen.getByRole('button',{name:/Next Step/}));fireEvent.click(screen.getByRole('button',{name:'Confirm & Provision Workspace'}));await waitFor(()=>expect(api).toHaveBeenCalledWith('/api/platform/tenants/',expect.objectContaining({method:'POST',body:expect.stringContaining('"whatsapp_number":"+919876543210"')})));const payload=JSON.parse(String(api.mock.calls.find(([,options])=>options?.method==='POST')?.[1]?.body));expect(payload.contact_phone).toBe('+919999999999');
+test('provisioning posts client workspace details with business WhatsApp number and optional Meta config', async () => {
+ api.mockImplementation(async (url: any, options: any) =>
+  options?.method === 'POST'
+   ? {
+      status: 'ok',
+      tenant: { id: 1, name: 'Example', slug: 'example', owner_username: 'owner' },
+      activation_url: 'https://wapp.neorizsolutions.com/activate/tok/',
+      message: 'Created',
+     }
+   : ({ tenants: [] } as any)
+ );
+ render(<PlatformTenantsPage onNavigate={() => {}} />);
+ fireEvent.click(await screen.findByRole('button', { name: 'Provision Client Workspace' }));
+ fireEvent.change(screen.getByPlaceholderText('e.g. Apex Dental Clinic'), { target: { value: 'Example' } });
+ fireEvent.change(screen.getByLabelText('WhatsApp Number *'), { target: { value: '+919876543210' } });
+ fireEvent.change(screen.getByPlaceholderText('owner@client.com'), { target: { value: 'owner@example.com' } });
+ fireEvent.click(screen.getByRole('button', { name: 'Create Client' }));
+ await waitFor(() =>
+  expect(api).toHaveBeenCalledWith(
+   '/api/platform/tenants/',
+   expect.objectContaining({
+    method: 'POST',
+    body: expect.stringContaining('"whatsapp_number":"+919876543210"'),
+   })
+  )
+ );
+ const payload = JSON.parse(String(api.mock.calls.find(([, options]) => options?.method === 'POST')?.[1]?.body));
+ expect(payload).toMatchObject({
+  name: 'Example',
+  whatsapp_number: '+919876543210',
+  contact_email: 'owner@example.com',
+  admin_email: 'owner@example.com',
+  plan: 'GROWTH',
+  admin_mode: 'new',
+ });
+ expect(payload.meta_config).toBeDefined();
+ expect(await screen.findByRole('heading', { name: 'Client Access & Activation' })).toBeInTheDocument();
 });
