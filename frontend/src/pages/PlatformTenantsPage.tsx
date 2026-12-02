@@ -57,9 +57,16 @@ export const PlatformTenantsPage: React.FC<{ onNavigate: (path: string) => void 
   const [dSavingMeta, setDSavingMeta] = useState(false);
   const [dVerifying, setDVerifying] = useState(false);
   const [testRecipient, setTestRecipient] = useState('');
-  const [testMode, setTestMode] = useState<'template' | 'text'>('template');
+  const [testMode, setTestMode] = useState<'template' | 'text'>('text');
   const [testMessage, setTestMessage] = useState('');
   const [dSendingTest, setDSendingTest] = useState(false);
+
+  // Quick Test Modal (from row "Test" button)
+  const [quickTestTenant, setQuickTestTenant] = useState<any | null>(null);
+  const [quickTestPhone, setQuickTestPhone] = useState('');
+  const [quickTestMsg, setQuickTestMsg] = useState('');
+  const [quickTestSending, setQuickTestSending] = useState(false);
+  const [quickTestError, setQuickTestError] = useState<string | null>(null);
 
   // Edit Workspace Modal
   const [editingTenant, setEditingTenant] = useState<any | null>(null);
@@ -226,6 +233,41 @@ export const PlatformTenantsPage: React.FC<{ onNavigate: (path: string) => void 
       toast.error(msg);
     } finally {
       setDSendingTest(false);
+    }
+  };
+
+  const openQuickTest = (t: any) => {
+    setQuickTestTenant(t);
+    setQuickTestPhone(t.whatsapp_number || '');
+    setQuickTestMsg(`Test message from ${t.name}`);
+    setQuickTestError(null);
+  };
+
+  const handleQuickTestSend = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!quickTestTenant?.id) return;
+    try {
+      setQuickTestSending(true);
+      setQuickTestError(null);
+      const res = await fetchApi<{ message: string; provider_message_id?: string }>(
+        `/api/platform/tenants/${quickTestTenant.id}/meta-test-send/`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            recipient_phone: quickTestPhone.trim(),
+            mode: 'text',
+            message: quickTestMsg.trim(),
+          }),
+        }
+      );
+      toast.success(res.message || `Test message sent to ${quickTestPhone.trim()}`);
+      setQuickTestTenant(null);
+    } catch (err: any) {
+      const msg = err?.message || err?.error || 'Failed to send test message.';
+      setQuickTestError(msg);
+      toast.error(msg);
+    } finally {
+      setQuickTestSending(false);
     }
   };
 
@@ -520,6 +562,15 @@ export const PlatformTenantsPage: React.FC<{ onNavigate: (path: string) => void 
                       </button>
 
                       <button
+                        onClick={() => openQuickTest(t)}
+                        className="btn btn-sm btn-secondary"
+                        style={{ padding: '0.35rem 0.65rem', fontSize: '0.75rem' }}
+                        title="Send a quick test WhatsApp message"
+                      >
+                        Test
+                      </button>
+
+                      <button
                         onClick={() => openClientDetails(t.id)}
                         className="btn btn-sm btn-primary"
                         style={{ padding: '0.35rem 0.65rem', fontSize: '0.75rem' }}
@@ -680,6 +731,58 @@ export const PlatformTenantsPage: React.FC<{ onNavigate: (path: string) => void 
         </Modal>
       )}
 
+      {/* Quick Test Message Modal */}
+      {quickTestTenant && (
+        <Modal
+          title={`Send Test Message — ${quickTestTenant.name}`}
+          onClose={() => setQuickTestTenant(null)}
+          maxWidth="460px"
+          zIndex={106}
+          style={{ background: "var(--bg-card)", border: "1px solid var(--border)", borderRadius: '12px', padding: '1.5rem', width: '100%', maxWidth: '460px' }}
+        >
+          {quickTestError && (
+            <div style={{ background: '#fff1f2', border: '1px solid #fecdd3', color: '#9f1239', padding: '0.75rem', borderRadius: '6px', marginBottom: '1rem', fontSize: '0.85rem' }}>
+              {quickTestError}
+            </div>
+          )}
+          <form onSubmit={handleQuickTestSend} style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
+            <div>
+              <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, marginBottom: '0.3rem' }}>Phone Number *</label>
+              <input
+                type="tel"
+                required
+                pattern="\+[1-9][0-9]{7,14}"
+                value={quickTestPhone}
+                onChange={(e) => setQuickTestPhone(e.target.value)}
+                placeholder="+919876543210"
+                className="form-input"
+                style={{ width: '100%', padding: '0.6rem 0.8rem', background: 'var(--bg-card-hover)', border: '1px solid var(--border)', borderRadius: '6px' }}
+              />
+            </div>
+            <div>
+              <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, marginBottom: '0.3rem' }}>Message *</label>
+              <textarea
+                required
+                rows={3}
+                value={quickTestMsg}
+                onChange={(e) => setQuickTestMsg(e.target.value)}
+                placeholder="Type your test message..."
+                className="form-input"
+                style={{ width: '100%', padding: '0.6rem 0.8rem', background: 'var(--bg-card-hover)', border: '1px solid var(--border)', borderRadius: '6px', resize: 'vertical' }}
+              />
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.6rem', paddingTop: '0.5rem' }}>
+              <button type="button" onClick={() => setQuickTestTenant(null)} className="btn btn-secondary">
+                Cancel
+              </button>
+              <button type="submit" disabled={quickTestSending} className="btn btn-primary" style={{ fontWeight: 700 }}>
+                {quickTestSending ? 'Sending...' : 'Send Test'}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
       {/* Client Details & Meta Config Test Modal */}
       {detailTenant && (
         <Modal
@@ -782,8 +885,8 @@ export const PlatformTenantsPage: React.FC<{ onNavigate: (path: string) => void 
                   <div>
                     <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, marginBottom: '0.25rem' }}>Test Type</label>
                     <select value={testMode} onChange={(e) => setTestMode(e.target.value as 'template' | 'text')} className="form-input" style={{ width: '100%', padding: '0.5rem 0.75rem', background: 'var(--bg-card-hover)', border: '1px solid var(--border)', borderRadius: '6px' }}>
-                      <option value="template">Template: hello_world (Works anytime)</option>
-                      <option value="text">Text Message (Requires 24h chat window)</option>
+                      <option value="text">Text Message (Production — needs 24h chat window)</option>
+                      <option value="template">Template: hello_world (Meta Sandbox Test Number only)</option>
                     </select>
                   </div>
                 </div>

@@ -452,7 +452,8 @@ class WhatsAppClient:
                     f"Meta WhatsApp Cloud API error: Status {response.status_code} | "
                     f"Recipient: {normalized_phone} | Details: {err_data}"
                 )
-                return False, f"API Error {response.status_code}"
+                err_msg = err_data.get("error", {}).get("message") if isinstance(err_data, dict) else None
+                return False, (f"API Error {response.status_code}: {err_msg}" if err_msg else f"API Error {response.status_code}")
         except httpx.TimeoutException:
             logger.error(f"Timeout while sending WhatsApp message to {normalized_phone}")
             return False, "Request Timeout"

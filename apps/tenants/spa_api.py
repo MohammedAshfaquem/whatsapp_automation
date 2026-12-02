@@ -2906,7 +2906,7 @@ def platform_tenant_meta_test_send_api(request, tenant_id):
 
     data = _parse_body(request)
     recipient_phone = str(data.get('recipient_phone') or '').strip()
-    mode = str(data.get('mode') or 'template').strip().lower()
+    mode = str(data.get('mode') or 'text').strip().lower()
     message_text = str(data.get('message') or f"Test message from {tenant.name} WhatsApp configuration.").strip()
     if not valid_whatsapp_number(recipient_phone):
         return JsonResponse({'error': 'Enter a valid test recipient phone number in E.164 format (e.g. +919876543210).'}, status=400)

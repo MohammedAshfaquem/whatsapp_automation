@@ -300,13 +300,13 @@ def test_platform_client_details_verify_and_test_send(client, monkeypatch):
 
     send_res = client.post(reverse('api-platform-tenant-meta-test-send', args=[tenant_id]), {
         'recipient_phone': '+919876542222',
+        'mode': 'template',
     }, content_type='application/json')
     assert send_res.status_code == 200
     assert send_res.json()['provider_message_id'] == 'wamid.tpl123'
 
     text_res = client.post(reverse('api-platform-tenant-meta-test-send', args=[tenant_id]), {
         'recipient_phone': '+919876542222',
-        'mode': 'text',
         'message': 'Hello test',
     }, content_type='application/json')
     assert text_res.status_code == 200
