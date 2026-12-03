@@ -28,14 +28,14 @@ describe('inline modal dismissal', () => {
       const open = screen.getByRole('button', { name: /Provision Client Workspace/ });
       fireEvent.click(open);
       expect(screen.getByRole('dialog')).toBeTruthy();
-      fireEvent.change(screen.getByPlaceholderText('e.g. Apex Hospital or Horizon Retail'), { target: { value: 'Draft business' } });
-      if (action === 'close') fireEvent.click(screen.getByRole('button', { name: 'Close Provision Client Workspace (Step 1 of 4)' }));
+      fireEvent.change(screen.getByPlaceholderText('e.g. Apex Dental Clinic'), { target: { value: 'Draft business' } });
+      if (action === 'close') fireEvent.click(screen.getByRole('button', { name: 'Close Add Client Workspace' }));
       if (action === 'Escape') fireEvent.keyDown(document, { key: 'Escape' });
       if (action === 'backdrop') fireEvent.click(screen.getByRole('dialog').parentElement!);
       expect(screen.queryByRole('dialog')).toBeNull();
       expect(fetchApi).toHaveBeenCalledTimes(1);
       fireEvent.click(open);
-      expect((screen.getByPlaceholderText('e.g. Apex Hospital or Horizon Retail') as HTMLInputElement).value).toBe('Draft business');
+      expect((screen.getByPlaceholderText('e.g. Apex Dental Clinic') as HTMLInputElement).value).toBe('Draft business');
     });
   }
 });
