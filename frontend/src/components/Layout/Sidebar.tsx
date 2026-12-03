@@ -1,9 +1,9 @@
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   Activity, BarChart2, BookOpen, Building2, CalendarCheck, CheckSquare,
-  ChevronDown, ChevronRight, Clock, Compass, CreditCard, FileText, Gauge,
-  Headphones, Kanban, Layers, LayoutDashboard, LogOut, Mail, MessageSquare,
-  Package, Plug, Send, Server, Settings, ShieldCheck, SlidersHorizontal,
+  ChevronDown, ChevronRight, ChevronsUpDown, Clock, Compass, CreditCard, FileText, Gauge,
+  Headphones, Kanban, Layers, LayoutDashboard, LogOut, Mail, MessageSquare, Moon,
+  Package, Plug, Send, Server, Settings, ShieldCheck, SlidersHorizontal, Sun,
   TrendingUp, UserCheck, UserPlus, Users, Zap,
   type LucideIcon,
 } from 'lucide-react';
@@ -38,23 +38,6 @@ const platformSections: NavigationSection[] = [
     items: [
       { label: 'Client Workspaces', path: '/app/platform/tenants', icon: Layers },
       { label: 'Services', path: '/app/platform/services', icon: Package, platformAdminOnly: true },
-      { label: 'Client Onboarding', path: '/app/platform/onboarding', icon: Compass },
-      { label: 'Staff Access Requests', path: '/app/platform/staff-requests', icon: UserPlus },
-    ],
-  },
-  {
-    label: 'Billing & Plans',
-    items: [
-      { label: 'Subscriptions & Payments', path: '/app/platform/billing', icon: CreditCard },
-      { label: 'Plans & Menus', path: '/app/platform/matrix', icon: SlidersHorizontal },
-    ],
-  },
-  {
-    label: 'Operations & Email',
-    items: [
-      { label: 'Operations Health', path: '/app/platform/health', icon: Activity },
-      { label: 'Email Delivery', path: '/app/platform/emails', icon: Mail },
-      { label: 'Email Provider', path: '/app/platform/email-provider', icon: Server },
     ],
   },
   {
@@ -63,7 +46,6 @@ const platformSections: NavigationSection[] = [
       { label: 'Users', path: '/app/platform/users', icon: Users },
       { label: 'Support & Escalations', path: '/app/platform/support', icon: Headphones },
       { label: 'Security & Audit', path: '/app/platform/audit', icon: FileText },
-      { label: 'System Settings', path: '/app/platform/system-settings', icon: Settings },
     ],
   },
 ];
@@ -141,14 +123,16 @@ interface SidebarProps {
   currentPath: string;
   consoleMode: boolean;
   isOpen: boolean;
+  darkMode?: boolean;
   onNavigate: (path: string) => void;
 }
 
-export function Sidebar({ currentPath, consoleMode, isOpen, onNavigate }: SidebarProps) {
+export function Sidebar({ currentPath, consoleMode, isOpen, darkMode = false, onNavigate }: SidebarProps) {
   const { user, tenant, membership, capabilities } = useAuth();
   const sidebar = useRef<HTMLElement>(null);
   const navigation = useRef<HTMLElement>(null);
   const highlight = useRef<HTMLDivElement>(null);
+  const [collapsed, setCollapsed] = useState(false);
   const pathname = currentPath.split('?')[0].replace(/\/$/, '');
   const activePath = pathname === '/app/platform/operations' ? '/app/platform/users' : pathname;
   const setupLocked = !consoleMode && tenant?.meta_setup_required === true && tenant?.meta_setup_ready !== true;
@@ -156,9 +140,9 @@ export function Sidebar({ currentPath, consoleMode, isOpen, onNavigate }: Sideba
   const platformAdmin = user?.platform_role ? user.platform_role === 'SUPER_ADMIN' : user?.is_superuser;
   const name = user?.full_name || user?.username || 'My Account';
   const initials = name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('').toUpperCase();
-  const role = consoleMode
+  const subtitle = user?.email || (consoleMode
     ? (user?.is_superuser ? 'Super Admin' : 'Platform operator')
-    : (membership?.role_display || 'Client Staff');
+    : (membership?.role_display || 'Client Staff'));
 
   useLayoutEffect(() => {
     const nav = navigation.current;
@@ -202,38 +186,59 @@ export function Sidebar({ currentPath, consoleMode, isOpen, onNavigate }: Sideba
       key={path}
       type="button"
       className="sidebar-item"
+      title={collapsed ? label : undefined}
       aria-current={activePath === path ? 'page' : undefined}
       onClick={() => onNavigate(path)}
     >
-      <Icon size={16} strokeWidth={1.75} aria-hidden="true" />
-      <span>{label}</span>
+      <Icon size={17} strokeWidth={1.75} aria-hidden="true" />
+      {!collapsed && <span>{label}</span>}
     </button>
   );
 
   return (
-    <aside ref={sidebar} id="workspace-navigation" className={`workspace-sidebar${isOpen ? ' is-open' : ''}`}>
+    <aside
+      ref={sidebar}
+      id="workspace-navigation"
+      className={`workspace-sidebar${isOpen ? ' is-open' : ''}${collapsed ? ' is-collapsed' : ''}${darkMode ? ' is-dark' : ''}`}
+    >
       <div className="sidebar-brand">
-        <img src="/static/logo.png" alt="" width={34} height={34} />
-        <div>
-          <div className="sidebar-brand-name">Neoriz Automation</div>
-          <div className="sidebar-brand-context">{consoleMode ? 'Platform console' : 'Client workspace'}</div>
+        <div className="sidebar-brand-mark" aria-hidden="true">
+          <img src="/static/apple-touch-icon.png" alt="" width={34} height={34} />
         </div>
+        {!collapsed && (
+          <div className="sidebar-brand-text">
+            <div className="sidebar-brand-name">Neoriz</div>
+            <div className="sidebar-brand-context">{consoleMode ? 'Platform Plan' : (tenant?.name || 'Workspace')}</div>
+          </div>
+        )}
+        <button
+          type="button"
+          className="sidebar-collapse-btn"
+          onClick={() => setCollapsed(c => !c)}
+          title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+        >
+          <ChevronsUpDown size={15} />
+        </button>
       </div>
-      {!consoleMode && <div className="workspace-mobile-switcher"><WorkspaceSwitcher /></div>}
+      {!consoleMode && !collapsed && <div className="workspace-mobile-switcher"><WorkspaceSwitcher /></div>}
 
       <nav ref={navigation} className="sidebar-navigation" aria-label={consoleMode ? 'Software management' : 'Client workspace'}>
         <div ref={highlight} className="sidebar-highlight" aria-hidden="true" />
         {setupLocked ? setupLinks.map(renderItem) : (
           <>
-            {[consoleMode ? platformOverview : clientOverview].filter(canShow).map(renderItem)}
+            <div className="sidebar-group">
+              {[consoleMode ? platformOverview : clientOverview].filter(canShow).map(renderItem)}
+            </div>
             {(consoleMode ? platformSections : clientSections).map(({ label, items }) => {
               const visible = items.filter(canShow);
               if (!visible.length) return null;
               return (
-                <SidebarSection key={label} label={label} startOpen={consoleMode}
-                  activePath={visible.some(item => item.path === activePath) ? activePath : undefined}>
+                <div key={label} className="sidebar-group">
+                  <div className="sidebar-divider" />
+                  {!collapsed && <div className="sidebar-group-label">{label}</div>}
                   {visible.map(renderItem)}
-                </SidebarSection>
+                </div>
               );
             })}
           </>
@@ -242,18 +247,22 @@ export function Sidebar({ currentPath, consoleMode, isOpen, onNavigate }: Sideba
 
       <div className="sidebar-footer">
         <button type="button" className="sidebar-account" aria-label="My Account"
+          title={collapsed ? name : undefined}
           aria-current={activePath === '/app/account' ? 'page' : undefined}
           onClick={() => onNavigate('/app/account')}>
           <span className="sidebar-avatar" aria-hidden="true">{initials}</span>
-          <span className="sidebar-identity">
-            <strong>{name}</strong>
-            <span>{role}</span>
-          </span>
-          <ChevronRight size={14} aria-hidden="true" />
+          {!collapsed && (
+            <span className="sidebar-identity">
+              <strong>{name}</strong>
+              <span>{subtitle}</span>
+            </span>
+          )}
         </button>
-        <a href="/logout/" className="sidebar-logout" aria-label="Sign out" title="Sign out">
-          <LogOut size={16} strokeWidth={1.75} aria-hidden="true" />
-        </a>
+        {!collapsed && (
+          <a href="/logout/" className="sidebar-logout" aria-label="Sign out" title="Sign out">
+            <LogOut size={15} strokeWidth={1.75} aria-hidden="true" />
+          </a>
+        )}
       </div>
     </aside>
   );

@@ -60,13 +60,7 @@ export const PlatformTenantsPage: React.FC<{ onNavigate: (path: string) => void 
   const [testMode, setTestMode] = useState<'template' | 'text'>('text');
   const [testMessage, setTestMessage] = useState('');
   const [dSendingTest, setDSendingTest] = useState(false);
-
-  // Quick Test Modal (from row "Test" button)
-  const [quickTestTenant, setQuickTestTenant] = useState<any | null>(null);
-  const [quickTestPhone, setQuickTestPhone] = useState('');
-  const [quickTestMsg, setQuickTestMsg] = useState('');
-  const [quickTestSending, setQuickTestSending] = useState(false);
-  const [quickTestError, setQuickTestError] = useState<string | null>(null);
+  const [dDeleting, setDDeleting] = useState(false);
 
   // Edit Workspace Modal
   const [editingTenant, setEditingTenant] = useState<any | null>(null);
@@ -236,38 +230,36 @@ export const PlatformTenantsPage: React.FC<{ onNavigate: (path: string) => void 
     }
   };
 
-  const openQuickTest = (t: any) => {
-    setQuickTestTenant(t);
-    setQuickTestPhone(t.whatsapp_number || '');
-    setQuickTestMsg(`Test message from ${t.name}`);
-    setQuickTestError(null);
+  const handleSoftDeleteFromDetails = async () => {
+    if (!detailTenant?.id) return;
+    if (detailTenant.is_active && !window.confirm(`Suspend "${detailTenant.name}"? They will not be able to send or receive messages until reactivated.`)) {
+      return;
+    }
+    try {
+      await fetchApi(`/api/platform/tenants/${detailTenant.id}/toggle/`, { method: 'POST' });
+      toast.success(detailTenant.is_active ? `Suspended "${detailTenant.name}".` : `Activated "${detailTenant.name}".`);
+      await openClientDetails(detailTenant.id);
+      await loadTenants();
+    } catch (err: any) {
+      toast.error(err?.error || 'Could not update client status.');
+    }
   };
 
-  const handleQuickTestSend = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!quickTestTenant?.id) return;
+  const handleHardDeleteFromDetails = async () => {
+    if (!detailTenant?.id) return;
+    if (!window.confirm(`Permanently delete "${detailTenant.name}" and all its data? This cannot be undone.`)) {
+      return;
+    }
     try {
-      setQuickTestSending(true);
-      setQuickTestError(null);
-      const res = await fetchApi<{ message: string; provider_message_id?: string }>(
-        `/api/platform/tenants/${quickTestTenant.id}/meta-test-send/`,
-        {
-          method: 'POST',
-          body: JSON.stringify({
-            recipient_phone: quickTestPhone.trim(),
-            mode: 'text',
-            message: quickTestMsg.trim(),
-          }),
-        }
-      );
-      toast.success(res.message || `Test message sent to ${quickTestPhone.trim()}`);
-      setQuickTestTenant(null);
+      setDDeleting(true);
+      const res = await fetchApi<{ message: string }>(`/api/platform/tenants/${detailTenant.id}/delete/`, { method: 'POST' });
+      toast.success(res.message || `Deleted "${detailTenant.name}".`);
+      setDetailTenant(null);
+      await loadTenants();
     } catch (err: any) {
-      const msg = err?.message || err?.error || 'Failed to send test message.';
-      setQuickTestError(msg);
-      toast.error(msg);
+      toast.error(err?.error || 'Could not delete client.');
     } finally {
-      setQuickTestSending(false);
+      setDDeleting(false);
     }
   };
 
@@ -478,9 +470,9 @@ export const PlatformTenantsPage: React.FC<{ onNavigate: (path: string) => void 
                       <div>
                         <button
                           type="button"
-                          onClick={() => openClientDetails(t.id)}
+                          onClick={() => onNavigate(`/app/platform/tenants/${t.id}`)}
                           style={{ background: 'none', border: 'none', padding: 0, textAlign: 'left', cursor: 'pointer', fontWeight: 700, color: "var(--text-main)", fontSize: '0.9rem' }}
-                          title="View entered details and test Meta config"
+                          title="Open client details page"
                         >
                           {t.name}
                         </button><div style={{fontSize:'.75rem',color:t.meta_setup_required && !t.meta_setup_ready ? "var(--warning)" : "var(--primary)"}}>{t.meta_setup_required ? (t.meta_setup_ready ? 'Meta connected' : 'Meta setup required') : 'Existing workspace'}{t.whatsapp_number ? ' · '+t.whatsapp_number : ''}</div>
@@ -538,14 +530,7 @@ export const PlatformTenantsPage: React.FC<{ onNavigate: (path: string) => void 
 
                   {/* Actions */}
                   <td style={{ padding: '0.85rem 1rem', textAlign: 'right' }}>
-                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-                      <button
-                        onClick={() => handleOutboundPause(t)}
-                        className="btn btn-sm btn-secondary"
-                        style={{ padding: '0.35rem 0.65rem', fontSize: '0.75rem' }}
-                      >
-                        {t.outbound_paused ? 'Resume Outbound' : 'Pause Outbound'}
-                      </button>
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem' }}>
                       <button
                         onClick={() => {
                           setEditingTenant(t);
@@ -556,36 +541,18 @@ export const PlatformTenantsPage: React.FC<{ onNavigate: (path: string) => void 
                         }}
                         className="btn btn-sm btn-secondary"
                         style={{ padding: '0.35rem 0.65rem', fontSize: '0.75rem' }}
-                        title="Edit branding and details"
+                        title="Edit client details"
                       >
                         <Edit size={13} /> Edit
                       </button>
 
                       <button
-                        onClick={() => openQuickTest(t)}
-                        className="btn btn-sm btn-secondary"
-                        style={{ padding: '0.35rem 0.65rem', fontSize: '0.75rem' }}
-                        title="Send a quick test WhatsApp message"
-                      >
-                        Test
-                      </button>
-
-                      <button
-                        onClick={() => openClientDetails(t.id)}
+                        onClick={() => onNavigate(`/app/platform/tenants/${t.id}`)}
                         className="btn btn-sm btn-primary"
                         style={{ padding: '0.35rem 0.65rem', fontSize: '0.75rem' }}
-                        title="View entered client details and test Meta config"
+                        title="Open client details page"
                       >
                         Details
-                      </button>
-
-                      <button
-                        onClick={() => handleInspect(t.id)}
-                        className="btn btn-sm btn-secondary"
-                        style={{ padding: '0.35rem 0.65rem', fontSize: '0.75rem', borderColor: '#3b82f6', color: "var(--primary)" }}
-                        title="Open client workspace"
-                      >
-                        <Eye size={13} /> Inspect
                       </button>
                     </div>
                   </td>
@@ -731,58 +698,6 @@ export const PlatformTenantsPage: React.FC<{ onNavigate: (path: string) => void 
         </Modal>
       )}
 
-      {/* Quick Test Message Modal */}
-      {quickTestTenant && (
-        <Modal
-          title={`Send Test Message — ${quickTestTenant.name}`}
-          onClose={() => setQuickTestTenant(null)}
-          maxWidth="460px"
-          zIndex={106}
-          style={{ background: "var(--bg-card)", border: "1px solid var(--border)", borderRadius: '12px', padding: '1.5rem', width: '100%', maxWidth: '460px' }}
-        >
-          {quickTestError && (
-            <div style={{ background: '#fff1f2', border: '1px solid #fecdd3', color: '#9f1239', padding: '0.75rem', borderRadius: '6px', marginBottom: '1rem', fontSize: '0.85rem' }}>
-              {quickTestError}
-            </div>
-          )}
-          <form onSubmit={handleQuickTestSend} style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
-            <div>
-              <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, marginBottom: '0.3rem' }}>Phone Number *</label>
-              <input
-                type="tel"
-                required
-                pattern="\+[1-9][0-9]{7,14}"
-                value={quickTestPhone}
-                onChange={(e) => setQuickTestPhone(e.target.value)}
-                placeholder="+919876543210"
-                className="form-input"
-                style={{ width: '100%', padding: '0.6rem 0.8rem', background: 'var(--bg-card-hover)', border: '1px solid var(--border)', borderRadius: '6px' }}
-              />
-            </div>
-            <div>
-              <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, marginBottom: '0.3rem' }}>Message *</label>
-              <textarea
-                required
-                rows={3}
-                value={quickTestMsg}
-                onChange={(e) => setQuickTestMsg(e.target.value)}
-                placeholder="Type your test message..."
-                className="form-input"
-                style={{ width: '100%', padding: '0.6rem 0.8rem', background: 'var(--bg-card-hover)', border: '1px solid var(--border)', borderRadius: '6px', resize: 'vertical' }}
-              />
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.6rem', paddingTop: '0.5rem' }}>
-              <button type="button" onClick={() => setQuickTestTenant(null)} className="btn btn-secondary">
-                Cancel
-              </button>
-              <button type="submit" disabled={quickTestSending} className="btn btn-primary" style={{ fontWeight: 700 }}>
-                {quickTestSending ? 'Sending...' : 'Send Test'}
-              </button>
-            </div>
-          </form>
-        </Modal>
-      )}
-
       {/* Client Details & Meta Config Test Modal */}
       {detailTenant && (
         <Modal
@@ -902,6 +817,26 @@ export const PlatformTenantsPage: React.FC<{ onNavigate: (path: string) => void 
                   </button>
                 </div>
               </form>
+
+              {/* Client Actions: Inspect, Outbound Pause, Soft Delete, Permanent Delete */}
+              <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', borderTop: '1px solid var(--border)', paddingTop: '1rem' }}>
+                <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                  <button type="button" onClick={() => { setDetailTenant(null); handleInspect(detailTenant.id); }} className="btn btn-sm btn-secondary">
+                    <Eye size={13} /> Inspect
+                  </button>
+                  <button type="button" onClick={async () => { await handleOutboundPause(detailTenant); await openClientDetails(detailTenant.id); }} className="btn btn-sm btn-secondary">
+                    {detailTenant.outbound_paused ? 'Resume Outbound' : 'Pause Outbound'}
+                  </button>
+                </div>
+                <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                  <button type="button" onClick={handleSoftDeleteFromDetails} className="btn btn-sm btn-secondary" style={{ color: detailTenant.is_active ? '#b45309' : '#047857', borderColor: detailTenant.is_active ? '#f59e0b' : '#10b981' }}>
+                    {detailTenant.is_active ? 'Soft Delete (Suspend)' : 'Restore (Activate)'}
+                  </button>
+                  <button type="button" onClick={handleHardDeleteFromDetails} disabled={dDeleting} className="btn btn-sm btn-secondary" style={{ color: '#b91c1c', borderColor: '#fca5a5' }}>
+                    {dDeleting ? 'Deleting...' : 'Delete Permanently'}
+                  </button>
+                </div>
+              </div>
             </div>
           )}
         </Modal>

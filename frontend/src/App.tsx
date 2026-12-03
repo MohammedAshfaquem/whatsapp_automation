@@ -17,9 +17,7 @@ import { AccountProfile } from './components/settings/AccountProfile';
 import { SettingsPage } from './pages/SettingsPage';
 import { PlatformDashboardPage } from './pages/PlatformDashboardPage';
 import { PlatformTenantsPage } from './pages/PlatformTenantsPage';
-import { PlatformOnboardingPage } from './pages/PlatformOnboardingPage';
-import { PlatformStaffRequestsPage } from './pages/PlatformStaffRequestsPage';
-import { PlatformMatrixPage } from './pages/PlatformMatrixPage';
+import { PlatformTenantDetailPage } from './pages/PlatformTenantDetailPage';
 import { PlatformOperationsPage } from './pages/PlatformOperationsPage';
 import { PlatformAuditPage } from './pages/PlatformAuditPage';
 import { ReportsPage } from './pages/ReportsPage';
@@ -32,7 +30,6 @@ import { HelpSupportPage } from './pages/HelpSupportPage';
 import { PlatformSupportPage } from './pages/PlatformSupportPage';
 import { GrowthPage } from './pages/GrowthPage';
 import { IntegrationsPage } from './pages/IntegrationsPage';
-import { PlatformSystemSettingsPage } from './pages/PlatformSystemSettingsPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { AlertCircle } from 'lucide-react';
 import { Toaster } from 'react-hot-toast';
@@ -139,9 +136,7 @@ export const App: React.FC = () => {
     if (isPlatformUser && !isInspecting && !pathname.startsWith('/app/platform/') && pathname !== '/app/account') return null;
     if (setupLocked && !setupAllowedPaths.includes(pathname)) return <SettingsPage />;
     const clientTools:Record<string,string>={'/app/consent':'consent','/app/saved-replies':'replies','/app/delivery-activity':'deliveries','/app/subscription':'subscription'};
-    const platformTools:Record<string,string>={'/app/platform/health':'health','/app/platform/emails':'emails','/app/platform/email-provider':'smtp','/app/platform/billing':'billing'};
     if(clientTools[pathname])return <WorkspaceToolsPage key={pathname} resource={clientTools[pathname]}/>;
-    if(platformTools[pathname])return <WorkspaceToolsPage key={pathname} platform resource={platformTools[pathname]}/>;
     switch (pathname) {
       case '/app/dashboard':
         return <DashboardPage onNavigate={navigate} />;
@@ -193,23 +188,20 @@ export const App: React.FC = () => {
         return (user?.platform_role ? user.platform_role === 'SUPER_ADMIN' : user?.is_superuser)
           ? <PlatformServicesPage />
           : <div role="alert">Super Admin access is required to manage client services.</div>;
-      case '/app/platform/onboarding':
-        return <PlatformOnboardingPage />;
       case '/app/platform/support':
         return <PlatformSupportPage />;
-      case '/app/platform/staff-requests':
-        return <PlatformStaffRequestsPage />;
-      case '/app/platform/matrix':
-        return <PlatformMatrixPage />;
       case '/app/platform/users':
       case '/app/platform/operations':
         return isPlatformUser ? <PlatformOperationsPage /> : <NotFoundPage onNavigate={navigate} />;
-      case '/app/platform/system-settings':
-        return isPlatformUser ? <PlatformSystemSettingsPage /> : <NotFoundPage onNavigate={navigate} />;
       case '/app/platform/audit':
         return <PlatformAuditPage />;
-      default:
+      default: {
+        const tenantDetailMatch = /^\/app\/platform\/tenants\/(\d+)$/.exec(pathname);
+        if (tenantDetailMatch) {
+          return <PlatformTenantDetailPage tenantId={Number(tenantDetailMatch[1])} onNavigate={navigate} />;
+        }
         return <NotFoundPage onNavigate={navigate} />;
+      }
     }
   };
 

@@ -5,23 +5,23 @@
 
 :root {
   color-scheme: light;
-  --brand-green: #11b76d;
-  --primary: #087f4f;
-  --primary-hover: #06623d;
-  --primary-light: #e5f6ec;
-  --primary-border: #b6dfc8;
-  --bg-app: #f4faf7;
+  --brand-green: #10b981;
+  --primary: #18181b;
+  --primary-hover: #27272a;
+  --primary-light: #f4f4f5;
+  --primary-border: #e4e4e7;
+  --bg-app: #f8f9fb;
   --bg-dark: var(--bg-app);
   --bg-card: #ffffff;
-  --bg-card-hover: #edf7f1;
-  --border: #d5e7dc;
-  --border-subtle: #bfd7c9;
-  --text-main: #173b2b;
-  --text-muted: #52675c;
-  --text-dim: #60786a;
+  --bg-card-hover: #f4f5f7;
+  --border: #e6e8ec;
+  --border-subtle: #dcdfe5;
+  --text-main: #111827;
+  --text-muted: #6b7280;
+  --text-dim: #9ca3af;
   --danger: #b42318;
-  --warning: #8a5700;
-  --info: #087f4f;
+  --warning: #b45309;
+  --info: #4f46e5;
 }
 
 * {

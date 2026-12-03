@@ -3,6 +3,7 @@ import React, { useEffect, useState } from 'react';
 import { Service } from '../types';
 import { fetchApi } from '../api/client';
 import { Plus, Phone } from 'lucide-react';
+import toast from 'react-hot-toast';
 
 export const ServicesPage: React.FC<{ client?: { id: number; name: string } }> = ({ client }) => {
   const endpoint = client ? `/api/platform/tenants/${client.id}/services/` : '/api/services/';
@@ -23,12 +24,14 @@ export const ServicesPage: React.FC<{ client?: { id: number; name: string } }> =
   const [error, setError] = useState<string | null>(null);
   const [catalogError, setCatalogError] = useState<string | null>(null);
   const [updatingServiceId, setUpdatingServiceId] = useState<number | null>(null);
+  const [showInactive, setShowInactive] = useState(false);
 
-  const loadServices = async () => {
+  const loadServices = async (includeInactive = showInactive) => {
     try {
       setLoading(true);
       setCatalogError(null);
-      const data = await fetchApi<{ services: Service[] }>(`${endpoint}?include_inactive=1`);
+      const url = includeInactive ? `${endpoint}?include_inactive=1` : endpoint;
+      const data = await fetchApi<{ services: Service[] }>(url);
       setServices(data.services || []);
     } catch (err: any) {
       setCatalogError(err?.reason || err?.error || 'Could not load the service catalog.');
@@ -38,20 +41,30 @@ export const ServicesPage: React.FC<{ client?: { id: number; name: string } }> =
   };
 
   useEffect(() => {
-    loadServices();
-  }, []);
+    loadServices(showInactive);
+  }, [showInactive]);
 
   const handleToggle = async (service: Service) => {
     try {
       setUpdatingServiceId(service.id);
       setCatalogError(null);
-      const updated = await fetchApi<Pick<Service, 'id' | 'is_active'>>(`/api/services/${service.id}/availability/`, {
+      const toggleUrl = client
+        ? `/api/platform/tenants/${client.id}/services/${service.id}/availability/`
+        : `/api/services/${service.id}/availability/`;
+      const updated = await fetchApi<Pick<Service, 'id' | 'is_active'>>(toggleUrl, {
         method: 'PATCH',
         body: JSON.stringify({ is_active: !service.is_active }),
       });
-      setServices((current) => current.map((item) => item.id === updated.id ? { ...item, ...updated } : item));
+      toast.success(updated.is_active ? `Activated "${service.name}".` : `Deactivated "${service.name}".`);
+      if (!showInactive && !updated.is_active) {
+        setServices((current) => current.filter((item) => item.id !== updated.id));
+      } else {
+        setServices((current) => current.map((item) => item.id === updated.id ? { ...item, ...updated } : item));
+      }
     } catch (err: any) {
-      setCatalogError(err?.reason || err?.error || 'Could not update service availability.');
+      const msg = err?.reason || err?.error || 'Could not update service availability.';
+      setCatalogError(msg);
+      toast.error(msg);
     } finally {
       setUpdatingServiceId(null);
     }
@@ -108,9 +121,15 @@ export const ServicesPage: React.FC<{ client?: { id: number; name: string } }> =
             </>
           )}
         </div>
-        <button onClick={() => { setError(null); setShowAddModal(true); }} className="btn btn-primary">
-          <Plus size={16} /> Add Service
-        </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+          <label style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.82rem', color: 'var(--text-muted)', cursor: 'pointer' }}>
+            <input type="checkbox" checked={showInactive} onChange={(e) => setShowInactive(e.target.checked)} />
+            Show inactive
+          </label>
+          <button onClick={() => { setError(null); setShowAddModal(true); }} className="btn btn-primary">
+            <Plus size={16} /> Add Service
+          </button>
+        </div>
       </div>
 
       {catalogError && <p role="alert" style={{ color: 'var(--danger)' }}>{catalogError}</p>}
@@ -124,14 +143,14 @@ export const ServicesPage: React.FC<{ client?: { id: number; name: string } }> =
               <th>Pricing Mode</th>
               <th>Amount</th>
               <th>Assigned WhatsApp Contact</th>
-              {!client && <th style={{ textAlign: 'right' }}>Actions</th>}
+              <th style={{ textAlign: 'right' }}>Actions</th>
             </tr>
           </thead>
           <tbody>
             {services.length === 0 ? (
               <tr>
-                <td colSpan={client ? 6 : 7} style={{ textAlign: 'center', padding: '2rem', color: "var(--text-muted)" }}>
-                  {loading ? 'Loading services...' : catalogError ? 'Catalog unavailable.' : 'No services in catalog yet.'}
+                <td colSpan={7} style={{ textAlign: 'center', padding: '2rem', color: "var(--text-muted)" }}>
+                  {loading ? 'Loading services...' : catalogError ? 'Catalog unavailable.' : 'No active services in catalog yet.'}
                 </td>
               </tr>
             ) : (
@@ -139,7 +158,7 @@ export const ServicesPage: React.FC<{ client?: { id: number; name: string } }> =
                 <tr key={s.id}>
                   <td>
                     <span className={`badge ${s.is_active ? 'badge-green' : 'badge-gray'}`}>
-                      {s.is_active ? 'Active' : 'Disabled'}
+                      {s.is_active ? 'Active' : 'Inactive'}
                     </span>
                   </td>
                   <td style={{ fontWeight: 600 }}>{s.name}</td>
@@ -159,15 +178,15 @@ export const ServicesPage: React.FC<{ client?: { id: number; name: string } }> =
                       'Default Line'
                     )}
                   </td>
-                  {!client && <td style={{ textAlign: 'right' }}>
+                  <td style={{ textAlign: 'right' }}>
                     <button
                       onClick={() => handleToggle(s)}
                       disabled={updatingServiceId !== null}
                       className={`btn btn-sm ${s.is_active ? 'btn-secondary' : 'btn-primary'}`}
                     >
-                      {s.is_active ? 'Deactivate' : 'Activate'}
+                      {s.is_active ? 'Set Inactive' : 'Set Active'}
                     </button>
-                  </td>}
+                  </td>
                 </tr>
               ))
             )}

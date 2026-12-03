@@ -202,7 +202,7 @@ class ClientRegistrationForm(forms.Form):
         max_length=150,
         widget=forms.TextInput(attrs={
             'class': 'form-input',
-            'placeholder': 'e.g. Acme Services Pvt Ltd',
+            'placeholder': 'Your business name',
             'required': True,
             'autocomplete': 'organization',
         })
@@ -211,7 +211,7 @@ class ClientRegistrationForm(forms.Form):
         max_length=150,
         widget=forms.TextInput(attrs={
             'class': 'form-input',
-            'placeholder': 'e.g. Aarav Menon',
+            'placeholder': 'Your full name',
             'required': True,
             'autocomplete': 'name',
         })
@@ -220,7 +220,7 @@ class ClientRegistrationForm(forms.Form):
         max_length=254,
         widget=forms.EmailInput(attrs={
             'class': 'form-input',
-            'placeholder': 'owner@company.com',
+            'placeholder': 'you@example.com',
             'required': True,
             'autocomplete': 'email',
         })
@@ -229,7 +229,7 @@ class ClientRegistrationForm(forms.Form):
         max_length=150,
         widget=forms.TextInput(attrs={
             'class': 'form-input',
-            'placeholder': 'e.g. acme_owner',
+            'placeholder': 'Choose a username',
             'required': True,
             'autocomplete': 'username',
         })
@@ -239,14 +239,14 @@ class ClientRegistrationForm(forms.Form):
         max_length=20,
         widget=forms.TextInput(attrs={
             'class': 'form-input',
-            'placeholder': '+919876543210 (Optional, E.164 format)',
+            'placeholder': '+919876543210',
             'autocomplete': 'tel',
         })
     )
     requested_plan = forms.ModelChoiceField(
         queryset=PlanTier.objects.filter(is_published=True).order_by('ordering'),
         required=False,
-        empty_label='Select plan (recommended during review)',
+        empty_label='Select a plan',
         widget=forms.Select(attrs={'class': 'form-input'})
     )
     notes = forms.CharField(
@@ -255,7 +255,7 @@ class ClientRegistrationForm(forms.Form):
         widget=forms.Textarea(attrs={
             'class': 'form-input',
             'rows': 2,
-            'placeholder': 'Optional notes about team size or WhatsApp onboarding timeline...',
+            'placeholder': 'Any notes...',
         })
     )
     terms_accepted = forms.BooleanField(

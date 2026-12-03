@@ -1668,15 +1668,7 @@ def _service_catalog(request, tenant):
     return JsonResponse({'status': 'created', 'service': {'id': service.id, 'name': service.name}}, status=201)
 
 
-@api_login_required
-@require_http_methods(['PATCH'])
-@transaction.atomic
-def service_availability_api(request, service_id):
-    tenant = getattr(request, 'tenant', None)
-    allowed, reason = can_perform_action(request.user, tenant, 'services', 'edit')
-    if not allowed:
-        return JsonResponse({'error': 'Permission Denied', 'reason': reason}, status=403)
-
+def _toggle_service_availability(request, tenant, service_id):
     data = _parse_body(request)
     is_active = data.get('is_active') if isinstance(data, dict) else None
     if not isinstance(is_active, bool):
@@ -1699,6 +1691,27 @@ def service_availability_api(request, service_id):
             return _service_validation_error(exc.message_dict)
         _sync_catalog_service(service)
     return JsonResponse({'id': service.id, 'is_active': service.is_active})
+
+
+@api_login_required
+@require_http_methods(['PATCH'])
+@transaction.atomic
+def service_availability_api(request, service_id):
+    tenant = getattr(request, 'tenant', None)
+    allowed, reason = can_perform_action(request.user, tenant, 'services', 'edit')
+    if not allowed:
+        return JsonResponse({'error': 'Permission Denied', 'reason': reason}, status=403)
+    return _toggle_service_availability(request, tenant, service_id)
+
+
+@require_platform_area('services')
+@require_http_methods(['PATCH', 'POST'])
+@transaction.atomic
+def platform_service_availability_api(request, tenant_id, service_id):
+    tenant = Tenant.objects.filter(pk=tenant_id, is_active=True).first()
+    if tenant is None:
+        return JsonResponse({'error': 'Active client workspace not found.'}, status=404)
+    return _toggle_service_availability(request, tenant, service_id)
 
 
 # =====================================================================
@@ -2952,6 +2965,29 @@ def platform_tenant_toggle_api(request, tenant_id):
     )
 
     return JsonResponse({'status': 'ok', 'is_active': tenant.is_active, 'status_str': status_str})
+
+
+@api_login_required
+@require_http_methods(['POST', 'DELETE'])
+def platform_tenant_delete_api(request, tenant_id):
+    """Permanently delete a client workspace (Super Admin only)."""
+    if not request.user.is_superuser:
+        return JsonResponse({'error': 'Platform Superadmin access required.'}, status=403)
+
+    tenant = get_object_or_404(Tenant, id=tenant_id)
+    tenant_name = tenant.name
+    tenant_slug = tenant.slug
+    with transaction.atomic():
+        TenantAuditLog.objects.create(
+            tenant=None,
+            actor=request.user,
+            action=AuditLogAction.TENANT_STATUS_CHANGED,
+            summary=f"Client workspace '{tenant_name}' permanently deleted by @{request.user.username}",
+            details={'deleted_tenant_id': tenant_id, 'slug': tenant_slug},
+        )
+        tenant.delete()
+
+    return JsonResponse({'status': 'deleted', 'message': f"Client '{tenant_name}' permanently deleted."})
 
 
 @api_login_required
