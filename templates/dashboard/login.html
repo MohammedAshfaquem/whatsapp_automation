@@ -222,6 +222,13 @@
                     <p class="auth-subtitle">Welcome back. Enter your credentials to continue.</p>
                 </div>
 
+                {% if messages %}
+                <div role="status" aria-live="polite">
+                    {% for message in messages %}
+                    <p>{{ message }}</p>
+                    {% endfor %}
+                </div>
+                {% endif %}
                 {% if form.errors %}
                 <div class="auth-error" role="alert">
                     {% for error in form.non_field_errors %}

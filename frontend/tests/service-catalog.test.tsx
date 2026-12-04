@@ -31,16 +31,18 @@ test('adds a service for the client chosen in the platform console', async () =>
 });
 
 test('keeps inactive services visible and uses the workspace availability API', async () => {
-  vi.mocked(fetchApi).mockResolvedValueOnce({ services: [{
+  vi.mocked(fetchApi).mockResolvedValueOnce({ services: [] }).mockResolvedValueOnce({ services: [{
     id: 5, name: 'Installation', category: 'Setup', price_type_display: 'Price Range',
     formatted_price: 'USD 200 - USD 300', is_active: false,
   }] }).mockResolvedValueOnce({ id: 5, is_active: true });
 
   render(<ServicesPage />);
+  await screen.findByText('No active services in catalog yet.');
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Show inactive' }));
   expect(await screen.findByText('USD 200 - USD 300')).toBeInTheDocument();
   expect(fetchApi).toHaveBeenCalledWith('/api/services/?include_inactive=1');
-  fireEvent.click(screen.getByRole('button', { name: 'Activate' }));
-  expect(await screen.findByRole('button', { name: 'Deactivate' })).toBeEnabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Set Active' }));
+  expect(await screen.findByRole('button', { name: 'Set Inactive' })).toBeEnabled();
   expect(fetchApi).toHaveBeenCalledWith('/api/services/5/availability/', {
     method: 'PATCH', body: JSON.stringify({ is_active: true }),
   });
@@ -49,7 +51,7 @@ test('keeps inactive services visible and uses the workspace availability API', 
 test('submits both prices, currency, and description when creating a range', async () => {
   vi.mocked(fetchApi).mockResolvedValue({ services: [] });
   render(<ServicesPage />);
-  await screen.findByText('No services in catalog yet.');
+  await screen.findByText('No active services in catalog yet.');
   fireEvent.click(screen.getByRole('button', { name: 'Add Service' }));
   const form = within(screen.getByRole('dialog'));
   fireEvent.change(form.getByLabelText(/Service Name/), { target: { value: 'Installation' } });

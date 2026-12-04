@@ -1,7 +1,6 @@
 import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, test, vi } from 'vitest';
-import { PlatformSystemSettingsPage } from '../src/pages/PlatformSystemSettingsPage';
 import { WorkspaceToolsPage } from '../src/pages/WorkspaceToolsPage';
 import { AutomationsPage } from '../src/pages/AutomationsPage';
 import { ReportsPage } from '../src/pages/ReportsPage';
@@ -19,32 +18,6 @@ vi.mock('../src/api/client', () => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
-});
-
-test('PlatformSystemSettingsPage renders and persists bounded settings and backup check', async () => {
-  vi.mocked(fetchApi).mockResolvedValue({
-    verification_expiry_minutes: 30,
-    resend_cooldown_seconds: 60,
-    resend_max_per_hour: 5,
-    support_alert_email: 'support@neorizsolutions.com',
-    support_escalation_minutes: 10,
-    global_outbound_paused: false,
-    global_outbound_pause_reason: '',
-    maintenance_mode: false,
-    maintenance_message: 'Maintenance',
-    last_backup_verified_at: null,
-    last_backup_note: '',
-  });
-  render(<PlatformSystemSettingsPage />);
-  expect(await screen.findByRole('heading', { name: /System Settings/i })).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('checkbox', { name: /Pause All Outbound WhatsApp/i }));
-  fireEvent.click(screen.getByRole('button', { name: /Save System Settings/i }));
-  await waitFor(() =>
-    expect(fetchApi).toHaveBeenCalledWith(
-      '/api/platform/system-settings/',
-      expect.objectContaining({ method: 'POST', body: expect.stringContaining('"global_outbound_paused":true') })
-    )
-  );
 });
 
 test('WorkspaceToolsPage health triggers lease release and global outbound pause', async () => {
@@ -72,6 +45,13 @@ test('WorkspaceToolsPage health triggers lease release and global outbound pause
       expect.objectContaining({ method: 'POST', body: JSON.stringify({ action: 'release_expired_leases' }) })
     )
   );
+});
+
+test('Operations Health saves the global outbound pause', async () => {
+  vi.mocked(fetchApi).mockResolvedValue({ global_outbound_paused: false, expired_processing_leases: 0, active_processing_leases: 0, paused_tenants: [], delivery_queue: [], email_queue: [] });
+  render(<WorkspaceToolsPage platform resource="health" />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Pause Global Outbound' }));
+  await waitFor(() => expect(fetchApi).toHaveBeenCalledWith('/api/platform/tools/health/', expect.objectContaining({ method: 'POST', body: JSON.stringify({action:'toggle_global_pause', paused:true, reason:'Operator pause from Operations Health'}) })));
 });
 
 test('AutomationsPage loads and saves business hours and SLA timer', async () => {

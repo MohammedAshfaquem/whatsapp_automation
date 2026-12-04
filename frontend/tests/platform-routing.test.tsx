@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { App } from '../src/App';
 import { fetchApi } from '../src/api/client';
@@ -22,7 +22,7 @@ test('redirects platform operator out of client routes',async()=>{
  window.history.replaceState({},'', '/app/inbox');
  render(<App />);
  await waitFor(()=>expect(window.location.pathname).toBe('/app/platform/dashboard'));
- expect(screen.getByRole('button',{name:'Users'})).toBeInTheDocument();
+ expect(within(screen.getByRole('navigation', {name:'Software management'})).getByRole('button',{name:'Users'})).toBeInTheDocument();
  expect(screen.queryByRole('link',{name:'Django Admin'})).not.toBeInTheDocument();
 });
 test('exposes My Account to clients and allows operators to open it',async()=>{
@@ -37,18 +37,18 @@ test('exposes My Account to clients and allows operators to open it',async()=>{
  expect(window.location.pathname).toBe('/app/account');
 });
 
-test('groups daily work under collapsible menus',()=>{
+test('groups daily work under labeled navigation sections',()=>{
  state.capabilities=Object.fromEntries(['dashboard','inbox','contacts','companies','deals','tasks','work_queue','whatsapp_settings','bookings','services','knowledge','team','reports'].map(key=>[key,{allowed:true}])) as any;
  window.history.replaceState({},'', '/app/account');render(<App />);
- for(const name of ['WhatsApp','CRM','Business','Administration']) expect(screen.getByText(name).closest('details')).toBeInTheDocument();
+ const navigation = within(screen.getByRole('navigation', {name:'Client workspace'}));
+ for(const name of ['WhatsApp','CRM','Business','Administration']) expect(navigation.getByText(name)).toBeInTheDocument();
 });
 
-test('marks the current billing page and keeps account access in the sidebar footer', () => {
+test('marks the current users page and keeps account access in the sidebar footer', () => {
   state.user.is_superuser = true;
-  render(<Shell currentPath="/app/platform/billing?client=1" onNavigate={vi.fn()}><div /></Shell>);
-  const billing = screen.getByRole('button', { name: 'Subscriptions & Payments' });
-  expect(billing).toHaveAttribute('aria-current', 'page');
-  expect(billing.closest('details')).toHaveAttribute('open');
+  render(<Shell currentPath="/app/platform/users?client=1" onNavigate={vi.fn()}><div /></Shell>);
+  const users = within(screen.getByRole('navigation', { name: 'Software management' })).getByRole('button', { name: 'Users' });
+  expect(users).toHaveAttribute('aria-current', 'page');
   expect(screen.getAllByRole('button', { current: 'page' })).toHaveLength(1);
   expect(screen.getByRole('button', { name: 'My Account' })).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Sign out' })).toHaveAttribute('href', '/logout/');

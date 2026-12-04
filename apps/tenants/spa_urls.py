@@ -2,6 +2,19 @@ from django.urls import path
 from . import saas_api, spa_api, account_api, platform_operations, media_api, client_operations, broadcast_api, onboarding_api, support_api, inbox_enhancements
 
 urlpatterns = [
+    # Retain the established API contracts for managed onboarding and operations.
+    path('platform/system-settings/', saas_api.platform_system_settings, name='api-platform-system-settings'),
+    path('platform/matrix/', spa_api.platform_matrix_api, name='api-platform-matrix'),
+    path('platform/matrix/plan/<str:plan_code>/', spa_api.platform_plan_bundle_api, name='api-platform-plan-bundle'),
+    path('platform/onboarding/', onboarding_api.platform_onboarding_list_api, name='api-platform-onboarding-list'),
+    path('platform/onboarding/invite/', onboarding_api.platform_onboarding_invite_api, name='api-platform-onboarding-invite'),
+    path('platform/onboarding/<uuid:onboarding_id>/approve/', onboarding_api.platform_onboarding_approve_api, name='api-platform-onboarding-approve'),
+    path('platform/onboarding/<uuid:onboarding_id>/reject/', onboarding_api.platform_onboarding_reject_api, name='api-platform-onboarding-reject'),
+    path('platform/onboarding/<uuid:onboarding_id>/resend-verification/', onboarding_api.platform_onboarding_resend_verification_api, name='api-platform-onboarding-resend-verification'),
+    path('platform/onboarding/<uuid:onboarding_id>/resend-activation/', onboarding_api.platform_onboarding_resend_activation_api, name='api-platform-onboarding-resend-activation'),
+    path('platform/onboarding/<uuid:onboarding_id>/change-email/', onboarding_api.platform_onboarding_change_email_api, name='api-platform-onboarding-change-email'),
+    path('platform/staff-requests/', spa_api.platform_staff_requests_api, name='api-platform-staff-requests'),
+    path('platform/staff-requests/<uuid:request_id>/<str:action>/', spa_api.platform_staff_request_action_api, name='api-platform-staff-request-action'),
     path('workspace/tools/<str:resource>/', saas_api.workspace_tools),
     path('platform/tools/<str:resource>/', saas_api.platform_tools),
     path('platform/tenants/<int:tenant_id>/activation/', account_api.client_activation_link_api, name='api-client-activation-link'),
