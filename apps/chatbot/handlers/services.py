@@ -190,6 +190,7 @@ def new_customer_menu(conversation):
     options.extend([
         {"id": "book", "title": "Request Consultation", "description": "Schedule a discovery or project call"},
         {"id": "talk to agent", "title": "Talk to Sales", "description": "Speak directly with our team"},
+        {"id": "change_language", "title": "Change Language", "description": "English, Malayalam, Manglish, Hindi"},
         {"id": "main menu", "title": "Back to Main Menu", "description": "Return to start"},
     ])
     return ChatReply("Great! We'd love to help with your project. What are you looking for?", options=options)
@@ -202,9 +203,40 @@ def existing_customer_menu(conversation):
         {"id": "support_billing", "title": "Billing & Invoices", "description": "Payment, invoice, or renewal queries"},
         {"id": "book", "title": "Request New Service", "description": "Start a new project or consultation"},
         {"id": "talk to agent", "title": "Talk to Team", "description": "Connect directly with our team"},
+        {"id": "change_language", "title": "Change Language", "description": "English, Malayalam, Manglish, Hindi"},
         {"id": "main menu", "title": "Back to Main Menu", "description": "Return to start"},
     ]
     return ChatReply("Welcome back! How can our team assist you today?", options=options)
+
+
+def language_menu(conversation):
+    options = [
+        {"id": "set_lang_en", "title": "English", "description": "Continue in English"},
+        {"id": "set_lang_ml", "title": "Malayalam (മലയാളം)", "description": "മലയാളത്തിൽ തുടരുക"},
+        {"id": "set_lang_manglish", "title": "Manglish", "description": "Malayalam in English script"},
+        {"id": "set_lang_hi", "title": "Hindi (हिन्दी)", "description": "हिन्दी में जारी रखें"},
+    ]
+    return ChatReply("Please choose your preferred language:", options=options)
+
+
+def set_language_reply(conversation):
+    from apps.business.models import BusinessProfile
+    lang = conversation.customer.preferred_language
+    profile = BusinessProfile.get_active(tenant=getattr(conversation, 'tenant', None))
+    company = profile.shop_name if profile else 'Neoriz Solutions'
+    confirmations = {
+        'en': 'Language set to English.',
+        'ml': 'ഭാഷ മലയാളത്തിലേക്ക് മാറ്റി.',
+        'manglish': 'Language Manglish-ilekku maatti.',
+        'hi': 'भाषा हिन्दी में सेट हो गई है।',
+    }
+    msg = f"{confirmations.get(lang, confirmations['en'])}\n\n*{company}*\n{say('greeting', lang)}"
+    options = [
+        {"id": "customer_type_new", "title": "New Customer"},
+        {"id": "customer_type_existing", "title": "Existing Client"},
+        {"id": "change_language", "title": "Language"},
+    ]
+    return ChatReply(msg, options=options)
 
 
 def show_all_offers(conversation):

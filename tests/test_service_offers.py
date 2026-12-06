@@ -281,19 +281,29 @@ def test_it_greeting_shows_explore_products_menu_and_product_details(offers_setu
     with override_settings(BUSINESS_INDUSTRY='it'):
         greet = ConversationService.process_message('+919876543277', 'hi', tenant=tenant)
         option_ids = [o['id'] for o in (greet.get('options') or [])]
-        assert option_ids == ['customer_type_new', 'customer_type_existing']
+        assert option_ids == ['customer_type_new', 'customer_type_existing', 'change_language']
         assert greet['interactive']['type'] == 'button'
+
+        lang_menu = ConversationService.process_message('+919876543277', 'change_language', tenant=tenant)
+        lang_ids = [o['id'] for o in (lang_menu.get('options') or [])]
+        assert lang_ids == ['set_lang_en', 'set_lang_ml', 'set_lang_manglish', 'set_lang_hi']
+        assert lang_menu['interactive']['type'] == 'list'
+
+        set_ml = ConversationService.process_message('+919876543277', 'set_lang_ml', tenant=tenant)
+        assert 'മലയാള' in set_ml['reply']
+        ConversationService.process_message('+919876543277', 'set_lang_en', tenant=tenant)
 
         new_menu = ConversationService.process_message('+919876543277', 'customer_type_new', tenant=tenant)
         new_ids = [o['id'] for o in (new_menu.get('options') or [])]
         assert 'view_services' in new_ids
         assert 'view_products' in new_ids
+        assert 'change_language' in new_ids
         assert 'book' in new_ids
         assert new_menu['interactive']['type'] == 'list'
 
         existing_menu = ConversationService.process_message('+919876543277', 'customer_type_existing', tenant=tenant)
         existing_ids = [o['id'] for o in (existing_menu.get('options') or [])]
-        assert existing_ids == ['booking status', 'support_technical', 'support_billing', 'book', 'talk to agent', 'main menu']
+        assert existing_ids == ['booking status', 'support_technical', 'support_billing', 'book', 'talk to agent', 'change_language', 'main menu']
 
         tech_res = ConversationService.process_message('+919876543277', 'support_technical', tenant=tenant)
         assert 'technical issue' in tech_res['reply'].lower()

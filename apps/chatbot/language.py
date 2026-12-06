@@ -3,6 +3,15 @@ import re
 
 
 def detect_language(text, current='en'):
+    lowered = text.strip().lower()
+    lang_btn = {
+        'set_lang_en': 'en',
+        'set_lang_ml': 'ml',
+        'set_lang_manglish': 'manglish',
+        'set_lang_hi': 'hi',
+    }.get(lowered)
+    if lang_btn:
+        return lang_btn
     if re.search(r'[\u0d00-\u0d7f]', text):
         return 'ml'
     if re.search(r'[\u0900-\u097f]', text):
@@ -10,7 +19,7 @@ def detect_language(text, current='en'):
     if re.search(r'\b(venam|ethraya|aano|aanu|evide|eppo|njan|vellam|varumo|namaskaram|cheyyanam)\b', text, re.I):
         return 'manglish'
     explicit = {'english': 'en', 'malayalam': 'ml', 'manglish': 'manglish', 'hindi': 'hi'}
-    return explicit.get(text.strip().lower(), current)
+    return explicit.get(lowered, current)
 
 
 TEXT = {
