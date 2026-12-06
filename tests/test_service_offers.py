@@ -214,7 +214,7 @@ def test_it_greeting_excludes_products_and_booking_status_excludes_technician(of
         greeting_res = ConversationService.process_message('+919876543299', 'hi', tenant=tenant)
         assert 'TABLO' not in greeting_res['reply']
         assert 'WhatsApp Automation' not in greeting_res['reply']
-        assert 'Website' in greeting_res['reply']
+        assert 'new customer' in greeting_res['reply'].lower()
 
         status_res = ConversationService.process_message('+919876543299', 'Check Status', tenant=tenant)
         assert 'technician' not in status_res['reply'].lower()
@@ -281,8 +281,22 @@ def test_it_greeting_shows_explore_products_menu_and_product_details(offers_setu
     with override_settings(BUSINESS_INDUSTRY='it'):
         greet = ConversationService.process_message('+919876543277', 'hi', tenant=tenant)
         option_ids = [o['id'] for o in (greet.get('options') or [])]
-        assert option_ids == ['view_services', 'view_products', 'book', 'talk to agent']
-        assert greet['interactive']['type'] == 'list'
+        assert option_ids == ['customer_type_new', 'customer_type_existing']
+        assert greet['interactive']['type'] == 'button'
+
+        new_menu = ConversationService.process_message('+919876543277', 'customer_type_new', tenant=tenant)
+        new_ids = [o['id'] for o in (new_menu.get('options') or [])]
+        assert 'view_services' in new_ids
+        assert 'view_products' in new_ids
+        assert 'book' in new_ids
+        assert new_menu['interactive']['type'] == 'list'
+
+        existing_menu = ConversationService.process_message('+919876543277', 'customer_type_existing', tenant=tenant)
+        existing_ids = [o['id'] for o in (existing_menu.get('options') or [])]
+        assert existing_ids == ['booking status', 'support_technical', 'support_billing', 'book', 'talk to agent', 'main menu']
+
+        tech_res = ConversationService.process_message('+919876543277', 'support_technical', tenant=tenant)
+        assert 'technical issue' in tech_res['reply'].lower()
 
         plist = ConversationService.process_message('+919876543277', 'view_products', tenant=tenant)
         assert any(o['id'] == f'product_{prod.id}' for o in (plist.get('options') or []))

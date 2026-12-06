@@ -173,3 +173,67 @@ def show_product(message, conversation):
     return ChatReply("\n".join(lines), options=options)
 
 
+def new_customer_menu(conversation):
+    from apps.business.models import Product
+    tenant = getattr(conversation, 'tenant', None)
+    prod_qs = Product.objects.filter(is_active=True)
+    if tenant is not None:
+        prod_qs = prod_qs.filter(tenant=tenant)
+
+    options = [
+        {"id": "view_services", "title": "Explore Services", "description": "Websites, Mobile Apps, UI/UX & Custom Software"},
+    ]
+    if prod_qs.exists():
+        options.append({"id": "view_products", "title": "Explore Products", "description": "TABLO & WhatsApp Automation + CRM"})
+    if get_active_offers(tenant=tenant).exists():
+        options.append({"id": "view_offers", "title": "Current Offers", "description": "View live promotional plans & pricing"})
+    options.extend([
+        {"id": "book", "title": "Request Consultation", "description": "Schedule a discovery or project call"},
+        {"id": "talk to agent", "title": "Talk to Sales", "description": "Speak directly with our team"},
+        {"id": "main menu", "title": "Back to Main Menu", "description": "Return to start"},
+    ])
+    return ChatReply("Great! We'd love to help with your project. What are you looking for?", options=options)
+
+
+def existing_customer_menu(conversation):
+    options = [
+        {"id": "booking status", "title": "Check Booking Status", "description": "View your upcoming or past requests"},
+        {"id": "support_technical", "title": "Project / Tech Support", "description": "Help with an ongoing project or issue"},
+        {"id": "support_billing", "title": "Billing & Invoices", "description": "Payment, invoice, or renewal queries"},
+        {"id": "book", "title": "Request New Service", "description": "Start a new project or consultation"},
+        {"id": "talk to agent", "title": "Talk to Team", "description": "Connect directly with our team"},
+        {"id": "main menu", "title": "Back to Main Menu", "description": "Return to start"},
+    ]
+    return ChatReply("Welcome back! How can our team assist you today?", options=options)
+
+
+def show_all_offers(conversation):
+    from apps.services.offers import get_offers_formatted_text
+    tenant = getattr(conversation, 'tenant', None)
+    text_reply = get_offers_formatted_text(tenant=tenant)
+    options = [
+        {"id": "book", "title": "Request Consultation"},
+        {"id": "view_services", "title": "View Services"},
+        {"id": "talk to agent", "title": "Talk to Team"},
+    ]
+    return ChatReply(text_reply, options=options)
+
+
+def support_prompt(kind: str):
+    if kind == 'billing':
+        msg = (
+            "For billing, invoices, or payment queries, please share your company/project name "
+            "or invoice reference, and our team will assist you."
+        )
+    else:
+        msg = (
+            "Please share your company/project name and briefly describe the technical issue or update you need. "
+            "Our support team will review it right away."
+        )
+    options = [
+        {"id": "talk to agent", "title": "Talk to Team"},
+        {"id": "main menu", "title": "Main Menu"},
+    ]
+    return ChatReply(msg, options=options)
+
+

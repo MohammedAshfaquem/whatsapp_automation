@@ -560,6 +560,16 @@ class ConversationService:
                 if interpreted:
                     return interpreted
             return ChatReply(reply_text, booking_id=booking_id)
+        if message.lower() in ('customer_type_new', 'new customer'):
+            return services.new_customer_menu(conversation)
+        if message.lower() in ('customer_type_existing', 'existing client', 'existing customer'):
+            return services.existing_customer_menu(conversation)
+        if message.lower() in ('view_offers', 'current offers'):
+            return services.show_all_offers(conversation)
+        if message.lower() == 'support_technical':
+            return services.support_prompt('technical')
+        if message.lower() == 'support_billing':
+            return services.support_prompt('billing')
         if message.startswith('check_offer_'):
             return services.show_offer(message, conversation)
         if message.startswith('check_price_'):
@@ -664,19 +674,10 @@ class ConversationService:
                     options.insert(0, choice(f'book_service_{matched_entity.id}', 'book', language))
             else:
                 from apps.business.domain import is_it_business
-                from apps.business.models import Product
-                has_products = False
                 if is_it_business() and (intent == IntentType.GREETING or message.lower() in ('main menu', 'menu', 'start fresh', 'booking_start_fresh')):
-                    prod_qs = Product.objects.filter(is_active=True)
-                    if conversation.tenant_id:
-                        prod_qs = prod_qs.filter(tenant=conversation.tenant)
-                    has_products = prod_qs.exists()
-                if has_products:
                     options = [
-                        {'id': 'view_services', 'title': say('view', language), 'description': 'Websites, Apps, Software & UI/UX'},
-                        {'id': 'view_products', 'title': 'Explore Products', 'description': 'TABLO & WhatsApp Automation + CRM'},
-                        {'id': 'book', 'title': say('book', language), 'description': 'Schedule a project or demo call'},
-                        {'id': 'talk to agent', 'title': say('human', language), 'description': 'Connect directly with our team'},
+                        {'id': 'customer_type_new', 'title': 'New Customer'},
+                        {'id': 'customer_type_existing', 'title': 'Existing Client'},
                     ]
                 else:
                     options = [choice('view_services', 'view', language), choice('book', 'book', language), choice('talk to agent', 'human', language)]
