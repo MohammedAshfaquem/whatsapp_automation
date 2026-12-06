@@ -1,5 +1,6 @@
 """Service selection and price/menu controls shared by WhatsApp and the portal."""
-from apps.services.models import Service, PriceType
+from apps.services.models import PriceType, Service
+from apps.services.services import get_active_services
 from ..reply import ChatReply
 from ..language import say
 from . import text
@@ -8,9 +9,10 @@ from . import text
 def show_price(message, conversation):
     customer_name = conversation.customer.name or None
     options = None
+    tenant = getattr(conversation, 'tenant', None)
     try:
         s_id = int(message.split("_")[-1])
-        svc = Service.objects.filter(id=s_id, is_active=True).first()
+        svc = get_active_services(tenant=tenant).filter(id=s_id).first()
     except (ValueError, TypeError):
         svc = conversation.service
 
@@ -39,11 +41,12 @@ def show_price(message, conversation):
 def select_service(message, conversation, entity, fallback_reply=None):
     customer_name = conversation.customer.name or None
     options = None
-    selected_svc = entity if isinstance(entity, Service) else None
+    tenant = getattr(conversation, 'tenant', None)
+    selected_svc = entity if getattr(entity, 'price_type', None) is not None else None
     if not selected_svc and "_" in message:
         try:
             s_id = int(message.split("_")[-1])
-            selected_svc = Service.objects.filter(id=s_id, is_active=True).first()
+            selected_svc = get_active_services(tenant=tenant).filter(id=s_id).first()
         except (ValueError, TypeError):
             pass
 
@@ -64,7 +67,8 @@ def select_service(message, conversation, entity, fallback_reply=None):
 def list_services(conversation):
     customer_name = conversation.customer.name or None
     options = None
-    active_services = list(Service.objects.filter(is_active=True).order_by('id'))
+    tenant = getattr(conversation, 'tenant', None)
+    active_services = list(get_active_services(tenant=tenant))
     if not active_services:
         reply_text = "No services are currently listed. Please contact our shop directly."
         options = []

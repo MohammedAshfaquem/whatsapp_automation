@@ -17,7 +17,8 @@ interface QuoteItem {
   version: number;
   title: string;
   status: string;
-  grand_total: string;
+  total_amount?: string;
+  grand_total?: string;
   currency: string;
   valid_until: string;
   created_at: string;
@@ -179,11 +180,13 @@ export const DealsPage: React.FC<DealsPageProps> = () => {
     if (!selectedDealForQuotes) return;
     try {
       setCreatingQuote(true);
+      const firstTaxRate = quoteItems[0]?.tax_rate;
       await fetchApi(`/api/crm/deals/${selectedDealForQuotes.id}/quotes/`, {
         method: 'POST',
         body: JSON.stringify({
           title: quoteTitle.trim(),
           valid_until: quoteValidUntil || null,
+          tax_percent: typeof firstTaxRate === 'number' && Number.isFinite(firstTaxRate) ? firstTaxRate : 18,
           items: quoteItems,
         }),
       });
@@ -203,7 +206,7 @@ export const DealsPage: React.FC<DealsPageProps> = () => {
         method: 'POST',
         body: JSON.stringify({ status }),
       });
-      await loadQuotes(selectedDealForQuotes.id);
+      await Promise.all([loadQuotes(selectedDealForQuotes.id), loadDeals()]);
     } catch (err: any) {
       alert(err?.error || 'Failed to update quote status');
     }
@@ -489,15 +492,15 @@ export const DealsPage: React.FC<DealsPageProps> = () => {
                               fontSize: '0.7rem',
                               fontWeight: 700,
                               backgroundColor:
-                                q.status === 'ACCEPTED'
+                                q.status === 'APPROVED'
                                   ? 'rgba(17, 183, 109, 0.2)'
-                                  : q.status === 'DECLINED'
+                                  : q.status === 'REJECTED'
                                   ? 'rgba(239, 68, 68, 0.2)'
                                   : "var(--bg-card-hover)",
                               color:
-                                q.status === 'ACCEPTED'
+                                q.status === 'APPROVED'
                                   ? "var(--primary)"
-                                  : q.status === 'DECLINED'
+                                  : q.status === 'REJECTED'
                                   ? "var(--danger)"
                                   : "var(--text-main)",
                             }}
@@ -506,7 +509,7 @@ export const DealsPage: React.FC<DealsPageProps> = () => {
                           </span>
                         </div>
                         <div style={{ fontSize: '0.8rem', color: "var(--text-muted)", marginTop: '0.25rem' }}>
-                          {q.title} &bull; Total: <strong style={{ color: "var(--primary)" }}>₹{q.grand_total}</strong>
+                          {q.title} &bull; Total: <strong style={{ color: "var(--primary)" }}>₹{q.total_amount || q.grand_total || '0'}</strong>
                         </div>
                         {q.valid_until && (
                           <div style={{ fontSize: '0.7rem', color: "var(--text-muted)" }}>
@@ -532,13 +535,13 @@ export const DealsPage: React.FC<DealsPageProps> = () => {
                             <Send size={13} /> Mark Sent
                           </button>
                         )}
-                        {q.status !== 'ACCEPTED' && (
+                        {q.status !== 'APPROVED' && (
                           <button
-                            onClick={() => handleUpdateQuoteStatus(q.id, 'ACCEPTED')}
+                            onClick={() => handleUpdateQuoteStatus(q.id, 'APPROVED')}
                             className="btn btn-sm btn-primary"
-                            title="Mark Accepted / Won"
+                            title="Mark Approved / Won"
                           >
-                            Accept
+                            Approve
                           </button>
                         )}
                       </div>
@@ -604,10 +607,11 @@ export const DealsPage: React.FC<DealsPageProps> = () => {
                   <input
                     type="number"
                     required
-                    value={quoteItems[0]?.unit_price || 0}
-                    onChange={(e) =>
-                      setQuoteItems([{ ...quoteItems[0], unit_price: parseFloat(e.target.value) || 0 }])
-                    }
+                    value={quoteItems[0]?.unit_price ?? 0}
+                    onChange={(e) => {
+                      const val = parseFloat(e.target.value);
+                      setQuoteItems([{ ...quoteItems[0], unit_price: Number.isNaN(val) ? 0 : val }]);
+                    }}
                     className="input-field"
                   />
                 </div>
@@ -618,10 +622,11 @@ export const DealsPage: React.FC<DealsPageProps> = () => {
                   <input
                     type="number"
                     required
-                    value={quoteItems[0]?.quantity || 1}
-                    onChange={(e) =>
-                      setQuoteItems([{ ...quoteItems[0], quantity: parseInt(e.target.value) || 1 }])
-                    }
+                    value={quoteItems[0]?.quantity ?? 1}
+                    onChange={(e) => {
+                      const val = parseInt(e.target.value, 10);
+                      setQuoteItems([{ ...quoteItems[0], quantity: Number.isNaN(val) ? 1 : val }]);
+                    }}
                     className="input-field"
                   />
                 </div>
@@ -632,10 +637,13 @@ export const DealsPage: React.FC<DealsPageProps> = () => {
                   <input
                     type="number"
                     required
-                    value={quoteItems[0]?.tax_rate || 18}
-                    onChange={(e) =>
-                      setQuoteItems([{ ...quoteItems[0], tax_rate: parseFloat(e.target.value) || 0 }])
-                    }
+                    min="0"
+                    step="0.01"
+                    value={quoteItems[0]?.tax_rate ?? 18}
+                    onChange={(e) => {
+                      const val = parseFloat(e.target.value);
+                      setQuoteItems([{ ...quoteItems[0], tax_rate: Number.isNaN(val) ? 0 : val }]);
+                    }}
                     className="input-field"
                   />
                 </div>

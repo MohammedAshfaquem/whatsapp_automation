@@ -1,8 +1,10 @@
+from contextlib import nullcontext
 import logging
 import re
 from typing import Dict, Any, Optional
 from django.utils import timezone
 from django.db import transaction
+from apps.tenants.context import tenant_context
 from .language import detect_language, say, choice
 from .models import (
     Customer,
@@ -146,7 +148,7 @@ class ConversationService:
         cls, phone_number, message_text, channel=ChannelChoice.SIMULATED,
         external_message_id=None, service_id=None, customer_name=None, conversation_id=None,
         external_timestamp=None, image_media_id=None, flow_response=None, tenant=None,
-        external_media=None
+        external_media=None, ad_referral=None
     ):
         from apps.tenants.context import get_current_tenant
         if tenant is None:
@@ -166,33 +168,34 @@ class ConversationService:
                 'status': 'suspended'
             }
 
-        customer, _ = Customer.objects.get_or_create(tenant=tenant, phone_number=phone_number.strip())
-        # A lease serializes turns across processes without blocking other DB writers.
-        with customer_turn(customer) as token:
-            customer.refresh_from_db()
-            existing = Message.objects.filter(external_message_id=external_message_id).first() if external_message_id else None
-            if existing:
-                if (existing.conversation.customer_id != customer.pk or existing.conversation.channel != channel
-                        or existing.message_text != message_text.strip()):
-                    raise ValueError('Message identifier does not match this request.')
-                if existing.response_data:
-                    return existing.response_data
-            unfinished = Message.objects.filter(
-                conversation__customer=customer, direction=MessageDirection.INBOUND,
-                processing_status=ProcessingStatus.PROCESSING, response_data={},
-                external_message_id__isnull=False).exclude(external_message_id='').order_by('pk').first()
-            if unfinished and (not existing or unfinished.pk != existing.pk):
-                raise ConversationBusyError('An earlier message must finish before the next turn.')
-            if (channel == ChannelChoice.WHATSAPP and external_timestamp and customer.last_whatsapp_event_at
-                    and external_timestamp < customer.last_whatsapp_event_at and not existing):
-                conversation = customer.conversations.filter(channel=channel).exclude(status=ConversationStatus.CLOSED).first()
-                return {'conversation_id': conversation.pk if conversation else None, 'reply': '',
-                        'handover_required': bool(conversation and conversation.status == ConversationStatus.HUMAN_HANDOVER),
-                        'booking_id': None, 'ignored_reason': 'out_of_order'}
-            return cls._process_message(phone_number, message_text, channel, external_message_id,
-                service_id, customer_name, conversation_id, image_media_id, flow_response,
-                processing_token=token, external_timestamp=external_timestamp, tenant=tenant,
-                external_media=external_media)
+        with tenant_context(tenant) if tenant is not None else nullcontext():
+            customer, _ = Customer.objects.get_or_create(tenant=tenant, phone_number=phone_number.strip())
+            # A lease serializes turns across processes without blocking other DB writers.
+            with customer_turn(customer) as token:
+                customer.refresh_from_db()
+                existing = Message.objects.filter(external_message_id=external_message_id).first() if external_message_id else None
+                if existing:
+                    if (existing.conversation.customer_id != customer.pk or existing.conversation.channel != channel
+                            or existing.message_text != message_text.strip()):
+                        raise ValueError('Message identifier does not match this request.')
+                    if existing.response_data:
+                        return existing.response_data
+                unfinished = Message.objects.filter(
+                    conversation__customer=customer, direction=MessageDirection.INBOUND,
+                    processing_status=ProcessingStatus.PROCESSING, response_data={},
+                    external_message_id__isnull=False).exclude(external_message_id='').order_by('pk').first()
+                if unfinished and (not existing or unfinished.pk != existing.pk):
+                    raise ConversationBusyError('An earlier message must finish before the next turn.')
+                if (channel == ChannelChoice.WHATSAPP and external_timestamp and customer.last_whatsapp_event_at
+                        and external_timestamp < customer.last_whatsapp_event_at and not existing):
+                    conversation = customer.conversations.filter(channel=channel).exclude(status=ConversationStatus.CLOSED).first()
+                    return {'conversation_id': conversation.pk if conversation else None, 'reply': '',
+                            'handover_required': bool(conversation and conversation.status == ConversationStatus.HUMAN_HANDOVER),
+                            'booking_id': None, 'ignored_reason': 'out_of_order'}
+                return cls._process_message(phone_number, message_text, channel, external_message_id,
+                    service_id, customer_name, conversation_id, image_media_id, flow_response,
+                    processing_token=token, external_timestamp=external_timestamp, tenant=tenant,
+                    external_media=external_media, ad_referral=ad_referral)
 
     @classmethod
     def _process_message(
@@ -206,7 +209,7 @@ class ConversationService:
         conversation_id: Optional[int] = None,
         image_media_id: Optional[str] = None,
         flow_response=None, processing_token=None, external_timestamp=None,
-        tenant=None, external_media=None
+        tenant=None, external_media=None, ad_referral=None
     ) -> Dict[str, Any]:
         """
         Process incoming customer message and generate an accurate, grounded reply.
@@ -291,6 +294,34 @@ class ConversationService:
                 conversation.service = service
                 conversation.save(update_fields=['service'])
 
+        if isinstance(ad_referral, dict) and ad_referral:
+            cust_fields = dict(customer.custom_fields) if isinstance(customer.custom_fields, dict) else {}
+            ad_updates = {
+                'meta_ad_headline': str(ad_referral.get('headline') or '')[:250],
+                'meta_ad_body': str(ad_referral.get('body') or '')[:250],
+                'meta_ad_source_id': str(ad_referral.get('source_id') or '')[:80],
+                'meta_ad_source_type': str(ad_referral.get('source_type') or '')[:40],
+                'meta_ad_source_url': str(ad_referral.get('source_url') or '')[:250],
+                'meta_ad_captured_at': timezone.now().isoformat(),
+            }
+            for k, v in ad_updates.items():
+                if v:
+                    cust_fields[k] = v
+            tags = list(customer.tags) if isinstance(customer.tags, list) else []
+            if 'Meta Ad' not in tags:
+                tags.append('Meta Ad')
+            customer.custom_fields = cust_fields
+            customer.tags = tags[:30]
+            customer.save(update_fields=['custom_fields', 'tags'])
+
+            ad_label = str(ad_referral.get('headline') or ad_referral.get('body') or ad_referral.get('source_id') or '').strip()
+            if ad_label:
+                ad_note = f"Meta Ad click: {ad_label[:160]}"
+                summary = (conversation.handoff_summary or '').strip()
+                if ad_note not in summary:
+                    conversation.handoff_summary = f"{ad_note}\n{summary}".strip()[:1000] if summary else ad_note
+                    conversation.save(update_fields=['handoff_summary'])
+
         # A name supplied for a service recipient must never rename the requester.
         draft = BookingSession.objects.filter(conversation=conversation).first()
         for_other = (BookingService.recipient_correction(cleaned_text) == 'other'
@@ -346,7 +377,7 @@ class ConversationService:
                 and re.search(r'\b(price|cost|how much|rate)\b', cleaned_text, re.I)
                 and not re.search(r'\b(all|services|packages)\b', cleaned_text, re.I)):
             intent, matched_entity = IntentType.SERVICE_PRICE, conversation.service
-        prepared = prepare_turn(cleaned_text, conversation, intent, matched_entity, image_media_id, flow_response)
+        prepared = prepare_turn(cleaned_text, conversation, intent, matched_entity, image_media_id, flow_response, ad_referral=ad_referral)
         return cls._finalize_message(conversation, inbound, intent, matched_entity, prepared,
                                      flow_response, processing_token, external_timestamp)
 

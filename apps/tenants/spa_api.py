@@ -1575,6 +1575,24 @@ def _service_validation_error(fields):
     return JsonResponse({'error': error, 'fields': fields}, status=400)
 
 
+def _serialize_service(s):
+    return {
+        'id': s.id,
+        'name': s.name,
+        'slug': getattr(s, 'slug', ''),
+        'category': s.category,
+        'price_type': s.price_type,
+        'price_type_display': s.get_price_type_display(),
+        'price_amount': str(s.price_amount) if s.price_amount is not None else None,
+        'max_price': str(s.max_price) if s.max_price is not None else None,
+        'formatted_price': s.formatted_price,
+        'currency': s.currency,
+        'contact_number': s.contact_number or '',
+        'description': s.description or '',
+        'is_active': s.is_active,
+    }
+
+
 def _sync_catalog_service(service):
     from apps.knowledge_base.synchronization import KnowledgeSynchronizer
 
@@ -1622,33 +1640,22 @@ def _service_catalog(request, tenant):
         if request.GET.get('include_inactive') != '1':
             qs = qs.filter(is_active=True)
 
-        services = [
-            {
-                'id': s.id,
-                'name': s.name,
-                'slug': getattr(s, 'slug', ''),
-                'category': s.category,
-                'price_type': s.price_type,
-                'price_type_display': s.get_price_type_display(),
-                'price_amount': str(s.price_amount) if s.price_amount is not None else None,
-                'max_price': str(s.max_price) if s.max_price is not None else None,
-                'formatted_price': s.formatted_price,
-                'currency': s.currency,
-                'contact_number': s.contact_number or '',
-                'description': s.description or '',
-                'is_active': s.is_active,
-            }
-            for s in qs
-        ]
+        services = [_serialize_service(s) for s in qs]
         return JsonResponse({'services': services, 'results': services, 'count': len(services)})
 
     data = _parse_body(request)
     if not isinstance(data, dict):
         return JsonResponse({'error': 'Expected a service object.'}, status=400)
-    form = ServiceForm({
+    form_data = {
         'category': 'Standard Service', 'price_type': PriceType.FIXED, 'currency': 'INR',
         **data, 'is_active': True,
-    }, instance=Service(tenant=tenant))
+    }
+    if form_data.get('price_type') == PriceType.INSPECTION_REQUIRED:
+        form_data['price_amount'] = None
+        form_data['max_price'] = None
+    elif form_data.get('price_type') != PriceType.PRICE_RANGE:
+        form_data['max_price'] = None
+    form = ServiceForm(form_data, instance=Service(tenant=tenant))
     if not form.is_valid():
         return _service_validation_error(dict(form.errors))
 
@@ -1665,7 +1672,86 @@ def _service_catalog(request, tenant):
             _sync_catalog_service(service)
     except ValidationError as exc:
         return _service_validation_error(exc.message_dict)
-    return JsonResponse({'status': 'created', 'service': {'id': service.id, 'name': service.name}}, status=201)
+    return JsonResponse({'status': 'created', 'service': _serialize_service(service)}, status=201)
+
+
+def _update_catalog_service(request, tenant, service_id):
+    if tenant:
+        tenant = Tenant.objects.select_for_update().get(pk=tenant.pk)
+    service = Service.objects.select_for_update().filter(pk=service_id, tenant=tenant).first()
+    if service is None:
+        return JsonResponse({'error': 'Service not found.'}, status=404)
+
+    if request.method == 'GET':
+        if not service.is_active:
+            return JsonResponse({'error': 'Service not found.'}, status=404)
+        serialized = _serialize_service(service)
+        return JsonResponse({**serialized, 'service': serialized})
+
+    data = _parse_body(request)
+    if not isinstance(data, dict):
+        return JsonResponse({'error': 'Expected a service object.'}, status=400)
+
+    next_price_type = data.get('price_type', service.price_type)
+    form_data = {
+        'name': data.get('name', service.name),
+        'category': data.get('category', service.category),
+        'price_type': next_price_type,
+        'price_amount': data.get('price_amount', service.price_amount),
+        'max_price': data.get('max_price', service.max_price),
+        'currency': data.get('currency', service.currency) or 'INR',
+        'estimated_duration': data.get('estimated_duration', service.estimated_duration),
+        'contact_number': data.get('contact_number', service.contact_number),
+        'description': data.get('description', service.description),
+        'is_active': data.get('is_active', service.is_active),
+    }
+    if next_price_type == PriceType.INSPECTION_REQUIRED:
+        form_data['price_amount'] = None
+        form_data['max_price'] = None
+    elif next_price_type != PriceType.PRICE_RANGE:
+        form_data['max_price'] = None
+
+    was_active = service.is_active
+    form = ServiceForm(form_data, instance=service)
+    if not form.is_valid():
+        return _service_validation_error(dict(form.errors))
+
+    if not was_active and form.cleaned_data.get('is_active'):
+        limit_error = _service_limit_error(tenant)
+        if limit_error is not None:
+            return limit_error
+
+    try:
+        service = form.save()
+        _sync_catalog_service(service)
+    except ValidationError as exc:
+        return _service_validation_error(exc.message_dict)
+    return JsonResponse({'status': 'updated', 'service': _serialize_service(service)})
+
+
+@require_http_methods(['GET', 'PATCH', 'PUT'])
+def service_detail_api(request, service_id):
+    if request.method == 'GET':
+        from apps.services.views import ServiceDetailView
+        return ServiceDetailView.as_view()(request, pk=service_id)
+    if not request.user or not request.user.is_authenticated:
+        return JsonResponse({'error': 'Authentication required'}, status=401)
+    tenant = getattr(request, 'tenant', None)
+    allowed, reason = can_perform_action(request.user, tenant, 'services', 'edit')
+    if not allowed:
+        return JsonResponse({'error': 'Permission Denied', 'reason': reason}, status=403)
+    with transaction.atomic():
+        return _update_catalog_service(request, tenant, service_id)
+
+
+@require_platform_area('services')
+@require_http_methods(['GET', 'PATCH', 'PUT'])
+@transaction.atomic
+def platform_service_detail_api(request, tenant_id, service_id):
+    tenant = Tenant.objects.filter(pk=tenant_id, is_active=True).first()
+    if tenant is None:
+        return JsonResponse({'error': 'Active client workspace not found.'}, status=404)
+    return _update_catalog_service(request, tenant, service_id)
 
 
 def _toggle_service_availability(request, tenant, service_id):
@@ -1744,8 +1830,42 @@ def knowledge_overview_api(request):
     })
 
 
+def _sync_knowledge_entry(kind, obj):
+    from apps.knowledge_base.synchronization import KnowledgeSynchronizer
+
+    def sync():
+        try:
+            if kind == 'faq':
+                KnowledgeSynchronizer.sync_faq(obj)
+            elif kind == 'doc':
+                KnowledgeSynchronizer.sync_document(obj)
+        except Exception:
+            logger.warning('Could not sync knowledge %s %s', kind, obj.pk, exc_info=True)
+
+    transaction.on_commit(sync)
+
+
+def _delete_knowledge_vector(tenant, kind, obj_id):
+    from apps.knowledge_base.models import KnowledgeSyncStatus, SourceTypeChoice
+    from apps.knowledge_base.vector_store import ChromaVectorStore
+
+    source_type = SourceTypeChoice.FAQ if kind == 'faq' else SourceTypeChoice.DOCUMENT
+    t_prefix = f"t{tenant.id}_" if tenant else ""
+    doc_id = f"{t_prefix}{'faq' if kind == 'faq' else 'doc'}_{obj_id}"
+    KnowledgeSyncStatus.objects.filter(tenant=tenant, source_type=source_type, source_id=obj_id).delete()
+
+    def remove_vec():
+        try:
+            ChromaVectorStore.get_instance().delete_document(doc_id)
+        except Exception:
+            logger.warning('Could not remove knowledge vector %s', doc_id, exc_info=True)
+
+    transaction.on_commit(remove_vec)
+
+
 @api_login_required
 @require_POST
+@transaction.atomic
 def knowledge_faq_create_api(request):
     """Create a new FAQ."""
     tenant = getattr(request, 'tenant', None)
@@ -1756,7 +1876,7 @@ def knowledge_faq_create_api(request):
     data = _parse_body(request)
     question = data.get('question', '').strip()
     answer = data.get('answer', '').strip()
-    category = data.get('category', 'General').strip()
+    category = data.get('category', 'General').strip() or 'General'
 
     if not question or not answer:
         return JsonResponse({'error': 'Question and answer are required.'}, status=400)
@@ -1769,25 +1889,48 @@ def knowledge_faq_create_api(request):
     if not created:
         return JsonResponse({'error': 'An FAQ with this exact question already exists.'}, status=409)
 
+    _sync_knowledge_entry('faq', faq)
     return JsonResponse({'status': 'created', 'faq': {'id': faq.id, 'question': faq.question}}, status=201)
 
 
 @api_login_required
-@require_http_methods(['DELETE'])
+@require_http_methods(['PATCH', 'PUT', 'DELETE'])
+@transaction.atomic
 def knowledge_faq_delete_api(request, faq_id):
-    """Delete an FAQ."""
+    """Update or delete an FAQ."""
     tenant = getattr(request, 'tenant', None)
-    allowed, reason = can_perform_action(request.user, tenant, 'knowledge', 'delete')
+    action = 'delete' if request.method == 'DELETE' else 'edit'
+    allowed, reason = can_perform_action(request.user, tenant, 'knowledge', action)
     if not allowed:
         return JsonResponse({'error': 'Permission Denied', 'reason': reason}, status=403)
 
     faq = get_object_or_404(FAQ, id=faq_id, tenant=tenant)
-    faq.delete()
-    return JsonResponse({'status': 'deleted'})
+    if request.method == 'DELETE':
+        faq.delete()
+        _delete_knowledge_vector(tenant, 'faq', faq_id)
+        return JsonResponse({'status': 'deleted'})
+
+    data = _parse_body(request)
+    question = str(data.get('question', faq.question)).strip()
+    answer = str(data.get('answer', faq.answer)).strip()
+    category = str(data.get('category', faq.category)).strip() or 'General'
+    if not question or not answer:
+        return JsonResponse({'error': 'Question and answer are required.'}, status=400)
+    if FAQ.objects.filter(tenant=tenant, question=question).exclude(id=faq.id).exists():
+        return JsonResponse({'error': 'An FAQ with this exact question already exists.'}, status=409)
+    faq.question = question
+    faq.answer = answer
+    faq.category = category
+    if isinstance(data.get('is_active'), bool):
+        faq.is_active = data['is_active']
+    faq.save()
+    _sync_knowledge_entry('faq', faq)
+    return JsonResponse({'status': 'updated', 'faq': {'id': faq.id, 'question': faq.question}})
 
 
 @api_login_required
 @require_POST
+@transaction.atomic
 def knowledge_doc_create_api(request):
     """Upload or add a knowledge document."""
     tenant = getattr(request, 'tenant', None)
@@ -1808,6 +1951,9 @@ def knowledge_doc_create_api(request):
     if not title or not content:
         return JsonResponse({'error': 'Title and content are required.'}, status=400)
 
+    if KnowledgeDocument.objects.filter(tenant=tenant, title=title).exists():
+        return JsonResponse({'error': 'A document with this exact title already exists.'}, status=409)
+
     doc = KnowledgeDocument.objects.create(
         tenant=tenant,
         title=title,
@@ -1815,7 +1961,43 @@ def knowledge_doc_create_api(request):
         category=category,
         is_active=True
     )
+    _sync_knowledge_entry('doc', doc)
     return JsonResponse({'status': 'created', 'document': {'id': doc.id, 'title': doc.title}}, status=201)
+
+
+@api_login_required
+@require_http_methods(['PATCH', 'PUT', 'DELETE'])
+@transaction.atomic
+def knowledge_doc_detail_api(request, doc_id):
+    """Update or delete a knowledge document."""
+    tenant = getattr(request, 'tenant', None)
+    action = 'delete' if request.method == 'DELETE' else 'edit'
+    allowed, reason = can_perform_action(request.user, tenant, 'knowledge', action)
+    if not allowed:
+        return JsonResponse({'error': 'Permission Denied', 'reason': reason}, status=403)
+
+    doc = get_object_or_404(KnowledgeDocument, id=doc_id, tenant=tenant)
+    if request.method == 'DELETE':
+        doc.delete()
+        _delete_knowledge_vector(tenant, 'doc', doc_id)
+        return JsonResponse({'status': 'deleted'})
+
+    data = _parse_body(request)
+    title = str(data.get('title', doc.title)).strip()
+    content = str(data.get('content', doc.content)).strip()
+    category = data.get('category', doc.category)
+    if not title or not content:
+        return JsonResponse({'error': 'Title and content are required.'}, status=400)
+    if KnowledgeDocument.objects.filter(tenant=tenant, title=title).exclude(id=doc.id).exists():
+        return JsonResponse({'error': 'A document with this exact title already exists.'}, status=409)
+    doc.title = title
+    doc.content = content
+    doc.category = category
+    if isinstance(data.get('is_active'), bool):
+        doc.is_active = data['is_active']
+    doc.save()
+    _sync_knowledge_entry('doc', doc)
+    return JsonResponse({'status': 'updated', 'document': {'id': doc.id, 'title': doc.title}})
 
 
 # =====================================================================
@@ -3883,6 +4065,7 @@ def deal_quotes_api(request, deal_id):
                     'tax_percent': str(q.tax_percent),
                     'tax_amount': str(q.tax_amount),
                     'total_amount': str(q.total_amount),
+                    'grand_total': str(q.total_amount),
                     'currency': q.currency,
                     'status': q.status,
                     'valid_until': q.valid_until.isoformat() if q.valid_until else None,
@@ -3909,8 +4092,19 @@ def deal_quotes_api(request, deal_id):
     title = data.get('title', f"Quotation for {deal.title}")
     items_data = data.get('items', [])
     discount = data.get('discount', 0)
-    tax_percent = data.get('tax_percent', 18.0)
+    raw_tax = data.get('tax_percent')
+    if raw_tax is None and items_data and isinstance(items_data[0], dict):
+        raw_tax = items_data[0].get('tax_rate')
+    tax_percent = 18.0 if raw_tax is None else raw_tax
     terms = data.get('terms', '')
+    valid_until = None
+    raw_valid_until = data.get('valid_until')
+    if isinstance(raw_valid_until, str) and raw_valid_until.strip():
+        from datetime import date as _date
+        try:
+            valid_until = _date.fromisoformat(raw_valid_until.strip())
+        except ValueError:
+            return JsonResponse({'error': 'valid_until must be YYYY-MM-DD.'}, status=400)
 
     if not items_data:
         return JsonResponse({'error': 'At least one line item is required.'}, status=400)
@@ -3922,7 +4116,8 @@ def deal_quotes_api(request, deal_id):
         user=request.user,
         discount=discount,
         tax_percent=tax_percent,
-        terms=terms
+        terms=terms,
+        valid_until=valid_until
     )
 
     return JsonResponse({
@@ -3930,7 +4125,8 @@ def deal_quotes_api(request, deal_id):
         'quote_id': quote.id,
         'quote_number': quote.quote_number,
         'version': quote.version,
-        'total_amount': str(quote.total_amount)
+        'total_amount': str(quote.total_amount),
+        'grand_total': str(quote.total_amount),
     }, status=201)
 
 
@@ -3960,9 +4156,14 @@ def quote_status_api(request, quote_id):
 
     quote = get_object_or_404(Quote, tenant=tenant, id=quote_id)
     data = _parse_body(request)
-    new_status = data.get('status')
+    raw_status = str(data.get('status') or '').strip().upper()
+    status_aliases = {
+        'ACCEPTED': QuoteStatus.APPROVED,
+        'DECLINED': QuoteStatus.REJECTED,
+    }
+    new_status = status_aliases.get(raw_status, raw_status)
     if new_status not in QuoteStatus.values:
-        return JsonResponse({'error': f"Invalid status: {new_status}"}, status=400)
+        return JsonResponse({'error': f"Invalid status: {raw_status}"}, status=400)
 
     update_quote_status(quote, new_status, user=request.user)
     return JsonResponse({

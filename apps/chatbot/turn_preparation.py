@@ -19,7 +19,7 @@ class PreparedTurn:
     booking_interpretation: dict | None = None
 
 
-def prepare_turn(message, conversation, intent, entity, media_id, flow_response):
+def prepare_turn(message, conversation, intent, entity, media_id, flow_response, ad_referral=None):
     result = PreparedTurn()
     if conversation.status != ConversationStatus.BOT_ACTIVE or flow_response is not None:
         return result
@@ -32,6 +32,7 @@ def prepare_turn(message, conversation, intent, entity, media_id, flow_response)
             or re.match(r'^(cancel_booking|confirm_cancel|reschedule_booking)_\d+$', message)
             or booking_followup.generate_reply(message, conversation)):
         return result
+    extra = {'ad_referral': ad_referral} if ad_referral else {}
     if BookingService.is_in_active_booking(conversation):
         session = BookingSession.objects.get(conversation=conversation)
         # Short AC-type answers are handled by the existing typo clarifier/collector.
@@ -39,7 +40,7 @@ def prepare_turn(message, conversation, intent, entity, media_id, flow_response)
                       and re.fullmatch(r'[A-Za-z]+(?:\s+[Aa][Cc])?', message.strip()))
         if not booking.is_control(message, session) and not short_type:
             result.booking_interpretation = GeminiChatService.interpret_booking_turn(
-                text.build_contextual_prompt(message, conversation))
+                text.build_contextual_prompt(message, conversation, **extra))
     elif intent == IntentType.BOOKING_START:
         if not message.startswith('book_service_'):
             for_other = BookingService.recipient_correction(message) == 'other'
@@ -50,7 +51,9 @@ def prepare_turn(message, conversation, intent, entity, media_id, flow_response)
             if isinstance(selected, Service) or (for_other and not selected):
                 prompt_conversation.service = selected
             result.booking_interpretation = GeminiChatService.interpret_booking_turn(text.build_contextual_prompt(
-                message, prompt_conversation, booking_context=json.dumps({'step': step, 'details': data}, ensure_ascii=False)))
+                message, prompt_conversation,
+                booking_context=json.dumps({'step': step, 'details': data}, ensure_ascii=False),
+                **extra))
     elif intent != IntentType.UNKNOWN or conversation.unresolved_count < 1:
-        result.text_reply = text.generate_reply(message, conversation)
+        result.text_reply = text.generate_reply(message, conversation, **extra)
     return result

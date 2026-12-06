@@ -59,6 +59,13 @@ export const CustomerContextPanel: React.FC<CustomerContextPanelProps> = ({
   // Task completing status
   const [completingTaskId, setCompletingTaskId] = useState<number | null>(null);
 
+  // Quick New Deal form
+  const [showDealModal, setShowDealModal] = useState(false);
+  const [dealTitle, setDealTitle] = useState('');
+  const [dealValue, setDealValue] = useState('');
+  const [isSubmittingDeal, setIsSubmittingDeal] = useState(false);
+  const [dealError, setDealError] = useState<string | null>(null);
+
   // Race-condition & stale guards
   const activeCustomerIdRef = useRef<number | null>(null);
   activeCustomerIdRef.current = customerId;
@@ -176,6 +183,32 @@ export const CustomerContextPanel: React.FC<CustomerContextPanelProps> = ({
       setTaskError(err?.error || 'Failed to create follow-up task.');
     } finally {
       setIsSubmittingTask(false);
+    }
+  };
+
+  // Handle Quick Deal creation from Inbox
+  const handleCreateDeal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!customerId || !dealTitle.trim() || isSubmittingDeal) return;
+    try {
+      setIsSubmittingDeal(true);
+      setDealError(null);
+      await fetchApi('/api/crm/deals/', {
+        method: 'POST',
+        body: JSON.stringify({
+          customer_id: customerId,
+          title: dealTitle.trim(),
+          value: dealValue.trim() || '0',
+        }),
+      });
+      setShowDealModal(false);
+      setDealTitle('');
+      setDealValue('');
+      await loadCustomerDetail(customerId, true);
+    } catch (err: any) {
+      setDealError(err?.error || 'Failed to create deal.');
+    } finally {
+      setIsSubmittingDeal(false);
     }
   };
 
@@ -385,6 +418,18 @@ export const CustomerContextPanel: React.FC<CustomerContextPanelProps> = ({
                 </button>
               )}
             </div>
+
+            {(contact.custom_fields?.meta_ad_headline || contact.custom_fields?.meta_ad_body) && (
+              <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-3 text-xs space-y-1">
+                <div className="font-semibold text-emerald-900">Meta Ad Attribution</div>
+                {contact.custom_fields?.meta_ad_headline && (
+                  <p className="font-medium text-emerald-950">{contact.custom_fields.meta_ad_headline}</p>
+                )}
+                {contact.custom_fields?.meta_ad_body && (
+                  <p className="text-slate-700 leading-snug">{contact.custom_fields.meta_ad_body}</p>
+                )}
+              </div>
+            )}
 
             {/* Navigation Tabs */}
             <div className="flex border-b border-emerald-100 text-xs font-medium">
@@ -658,14 +703,27 @@ export const CustomerContextPanel: React.FC<CustomerContextPanelProps> = ({
               <div className="space-y-2">
                 <div className="flex items-center justify-between mb-1">
                   <span className="text-xs font-semibold text-emerald-950">Linked Deals</span>
-                  {onNavigate && (
+                  <div className="flex items-center gap-2">
                     <button
-                      onClick={() => onNavigate('/app/deals')}
-                      className="text-xs text-emerald-700 hover:text-emerald-700 flex items-center gap-1"
+                      type="button"
+                      onClick={() => {
+                        setDealError(null);
+                        setDealTitle((prev) => prev || (contact.custom_fields?.meta_ad_headline ? `${contact.custom_fields.meta_ad_headline} — ${contact.name || contact.phone_number}` : ''));
+                        setShowDealModal(true);
+                      }}
+                      className="text-xs text-emerald-700 hover:text-emerald-800 font-semibold flex items-center gap-1"
                     >
-                      <ExternalLink size={12} /> Pipeline
+                      <Plus size={12} /> New Deal
                     </button>
-                  )}
+                    {onNavigate && (
+                      <button
+                        onClick={() => onNavigate('/app/deals')}
+                        className="text-xs text-emerald-700 hover:text-emerald-700 flex items-center gap-1"
+                      >
+                        <ExternalLink size={12} /> Pipeline
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 {deals.length === 0 ? (
@@ -795,6 +853,58 @@ export const CustomerContextPanel: React.FC<CustomerContextPanelProps> = ({
               </div>
             </form>
 
+        </Modal>
+      )}
+
+      {/* QUICK CREATE DEAL MODAL */}
+      {showDealModal && (
+        <Modal title="Create Deal" onClose={() => setShowDealModal(false)} maxWidth="24rem" zIndex={50} className="w-full max-w-sm rounded-xl border border-emerald-100 bg-white p-5 shadow-2xl text-emerald-950 space-y-4">
+          <form onSubmit={handleCreateDeal} className="space-y-3">
+            <div>
+              <label htmlFor="inbox-deal-title" className="block text-xs font-medium text-emerald-950 mb-1">Deal Title *</label>
+              <input
+                id="inbox-deal-title"
+                type="text"
+                required
+                value={dealTitle}
+                onChange={(e) => setDealTitle(e.target.value)}
+                placeholder="e.g. Website Offer — Starter"
+                className="w-full text-xs rounded border border-emerald-100 bg-white px-3 py-2 text-emerald-950 focus:outline-none focus:border-emerald-500"
+              />
+            </div>
+            <div>
+              <label htmlFor="inbox-deal-value" className="block text-xs font-medium text-emerald-950 mb-1">Amount (INR) *</label>
+              <input
+                id="inbox-deal-value"
+                type="number"
+                min="0"
+                step="0.01"
+                required
+                value={dealValue}
+                onChange={(e) => setDealValue(e.target.value)}
+                placeholder="e.g. 3499"
+                className="w-full text-xs rounded border border-emerald-100 bg-white px-3 py-2 text-emerald-950 focus:outline-none focus:border-emerald-500"
+              />
+            </div>
+            {dealError && <p className="text-xs text-rose-700">{dealError}</p>}
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-emerald-100">
+              <button
+                type="button"
+                onClick={() => setShowDealModal(false)}
+                className="px-3 py-1.5 rounded text-xs text-slate-600 hover:text-emerald-950"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={!dealTitle.trim() || isSubmittingDeal}
+                className="px-4 py-1.5 rounded bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white text-xs font-semibold flex items-center gap-1.5"
+              >
+                {isSubmittingDeal && <RefreshCw size={12} className="animate-spin" />}
+                <span>Create Deal</span>
+              </button>
+            </div>
+          </form>
         </Modal>
       )}
     </div>

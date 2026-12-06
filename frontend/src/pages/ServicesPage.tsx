@@ -2,7 +2,7 @@ import Modal from '../components/Modal';
 import React, { useEffect, useState } from 'react';
 import { Service } from '../types';
 import { fetchApi } from '../api/client';
-import { Plus, Phone } from 'lucide-react';
+import { Plus, Phone, Pencil } from 'lucide-react';
 import toast from 'react-hot-toast';
 
 export const ServicesPage: React.FC<{ client?: { id: number; name: string } }> = ({ client }) => {
@@ -10,6 +10,7 @@ export const ServicesPage: React.FC<{ client?: { id: number; name: string } }> =
   const [services, setServices] = useState<Service[]>([]);
   const [loading, setLoading] = useState(true);
   const [showAddModal, setShowAddModal] = useState(false);
+  const [editingService, setEditingService] = useState<Service | null>(null);
 
   // New Service Form
   const [name, setName] = useState('');
@@ -70,37 +71,72 @@ export const ServicesPage: React.FC<{ client?: { id: number; name: string } }> =
     }
   };
 
-  const handleCreate = async (e: React.FormEvent) => {
+  const resetForm = () => {
+    setName('');
+    setCategory('Standard Service');
+    setPriceType('FIXED');
+    setPriceAmount('');
+    setMaxPrice('');
+    setCurrency('INR');
+    setContactNumber('');
+    setDescription('');
+    setError(null);
+  };
+
+  const openAddModal = () => {
+    setEditingService(null);
+    resetForm();
+    setShowAddModal(true);
+  };
+
+  const openEditModal = (service: Service) => {
+    setEditingService(service);
+    setName(service.name || '');
+    setCategory(service.category || 'Standard Service');
+    setPriceType(service.price_type || 'FIXED');
+    setPriceAmount(service.price_amount != null ? String(service.price_amount) : '');
+    setMaxPrice(service.max_price != null ? String(service.max_price) : '');
+    setCurrency(service.currency || 'INR');
+    setContactNumber(service.contact_number || '');
+    setDescription(service.description || '');
+    setError(null);
+    setShowAddModal(true);
+  };
+
+  const handleSaveService = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return;
+    const payload = {
+      name: name.trim(),
+      category,
+      price_type: priceType,
+      price_amount: priceType === 'INSPECTION_REQUIRED' ? null : priceAmount,
+      max_price: priceType === 'PRICE_RANGE' ? maxPrice : null,
+      currency: currency.trim().toUpperCase() || 'INR',
+      contact_number: contactNumber.trim(),
+      description: description.trim(),
+    };
     try {
       setSaving(true);
       setError(null);
-      await fetchApi(endpoint, {
-        method: 'POST',
-        body: JSON.stringify({
-          name: name.trim(),
-          category,
-          price_type: priceType,
-          price_amount: priceType === 'INSPECTION_REQUIRED' ? null : priceAmount,
-          max_price: priceType === 'PRICE_RANGE' ? maxPrice : null,
-          currency: currency.trim().toUpperCase() || 'INR',
-          contact_number: contactNumber.trim(),
-          description: description.trim(),
-        }),
-      });
+      if (editingService) {
+        await fetchApi(`${endpoint}${editingService.id}/`, {
+          method: 'PATCH',
+          body: JSON.stringify(payload),
+        });
+        toast.success(`Updated "${payload.name}".`);
+      } else {
+        await fetchApi(endpoint, {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+      }
       setShowAddModal(false);
-      setName('');
-      setCategory('Standard Service');
-      setPriceType('FIXED');
-      setPriceAmount('');
-      setMaxPrice('');
-      setCurrency('INR');
-      setContactNumber('');
-      setDescription('');
+      setEditingService(null);
+      resetForm();
       await loadServices();
     } catch (err: any) {
-      setError(err?.reason || err?.error || 'Could not create service');
+      setError(err?.reason || err?.error || (editingService ? 'Could not update service' : 'Could not create service'));
     } finally {
       setSaving(false);
     }
@@ -126,7 +162,7 @@ export const ServicesPage: React.FC<{ client?: { id: number; name: string } }> =
             <input type="checkbox" checked={showInactive} onChange={(e) => setShowInactive(e.target.checked)} />
             Show inactive
           </label>
-          <button onClick={() => { setError(null); setShowAddModal(true); }} className="btn btn-primary">
+          <button onClick={openAddModal} className="btn btn-primary">
             <Plus size={16} /> Add Service
           </button>
         </div>
@@ -179,13 +215,23 @@ export const ServicesPage: React.FC<{ client?: { id: number; name: string } }> =
                     )}
                   </td>
                   <td style={{ textAlign: 'right' }}>
-                    <button
-                      onClick={() => handleToggle(s)}
-                      disabled={updatingServiceId !== null}
-                      className={`btn btn-sm ${s.is_active ? 'btn-secondary' : 'btn-primary'}`}
-                    >
-                      {s.is_active ? 'Set Inactive' : 'Set Active'}
-                    </button>
+                    <div style={{ display: 'inline-flex', gap: '0.5rem', justifyContent: 'flex-end' }}>
+                      <button
+                        type="button"
+                        onClick={() => openEditModal(s)}
+                        className="btn btn-sm btn-secondary"
+                        aria-label={`Edit ${s.name}`}
+                      >
+                        <Pencil size={13} /> Edit
+                      </button>
+                      <button
+                        onClick={() => handleToggle(s)}
+                        disabled={updatingServiceId !== null}
+                        className={`btn btn-sm ${s.is_active ? 'btn-secondary' : 'btn-primary'}`}
+                      >
+                        {s.is_active ? 'Set Inactive' : 'Set Active'}
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))
@@ -195,9 +241,12 @@ export const ServicesPage: React.FC<{ client?: { id: number; name: string } }> =
       </div>
 
       {showAddModal && (
-        <Modal title={client ? `Add service for ${client.name}` : 'Add Catalog Service'} onClose={() => setShowAddModal(false)}>
+        <Modal
+          title={editingService ? `Edit Service: ${editingService.name}` : (client ? `Add service for ${client.name}` : 'Add Catalog Service')}
+          onClose={() => { setShowAddModal(false); setEditingService(null); }}
+        >
             
-            <form onSubmit={handleCreate} style={{ padding: '1.25rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+            <form onSubmit={handleSaveService} style={{ padding: '1.25rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
               {error && <div role="alert" style={{ color: "var(--danger)", fontSize: '0.85rem' }}>{error}</div>}
               <div>
                 <label htmlFor="service-name" style={{ fontSize: '0.8rem', color: "var(--text-muted)", display: 'block', marginBottom: '0.35rem' }}>Service Name *</label>
@@ -279,11 +328,11 @@ export const ServicesPage: React.FC<{ client?: { id: number; name: string } }> =
               </div>
 
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '0.5rem' }}>
-                <button type="button" onClick={() => setShowAddModal(false)} className="btn btn-secondary">
+                <button type="button" onClick={() => { setShowAddModal(false); setEditingService(null); }} className="btn btn-secondary">
                   Cancel
                 </button>
                 <button type="submit" disabled={saving} className="btn btn-primary">
-                  {saving ? 'Saving...' : 'Add Service'}
+                  {saving ? 'Saving...' : editingService ? 'Save Changes' : 'Add Service'}
                 </button>
               </div>
             </form>

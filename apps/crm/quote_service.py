@@ -9,7 +9,7 @@ from apps.crm.models import Deal, Quote, QuoteItem, QuoteStatus
 from apps.crm.pdf_generator import generate_quote_pdf_document
 
 
-def create_or_version_quote(deal, title, items_data, user, discount=Decimal('0'), tax_percent=Decimal('18.0'), terms=''):
+def create_or_version_quote(deal, title, items_data, user, discount=Decimal('0'), tax_percent=Decimal('18.0'), terms='', valid_until=None):
     """
     Creates a new quote for a deal or creates the next incremented version if one exists.
     """
@@ -27,7 +27,7 @@ def create_or_version_quote(deal, title, items_data, user, discount=Decimal('0')
         quote_number = f"QT-{year}-{count:04d}"
         version = 1
 
-    valid_until = timezone.now().date() + timedelta(days=30)
+    resolved_valid_until = valid_until or (timezone.now().date() + timedelta(days=30))
 
     quote = Quote.objects.create(
         tenant=tenant,
@@ -38,7 +38,7 @@ def create_or_version_quote(deal, title, items_data, user, discount=Decimal('0')
         discount_amount=Decimal(str(discount)),
         tax_percent=Decimal(str(tax_percent)),
         terms_and_conditions=terms or "Standard terms apply. Quotation valid for 30 days.",
-        valid_until=valid_until,
+        valid_until=resolved_valid_until,
         status=QuoteStatus.DRAFT,
         created_by=user
     )

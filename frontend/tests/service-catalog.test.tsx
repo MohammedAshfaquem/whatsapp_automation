@@ -68,3 +68,47 @@ test('submits both prices, currency, and description when creating a range', asy
       price_amount: '200.50', max_price: '300.50', currency: 'USD', contact_number: '', description: 'Includes setup' }),
   }));
 });
+
+test('edits an existing service in place and persists updated pricing via PATCH', async () => {
+  vi.mocked(fetchApi)
+    .mockResolvedValueOnce({
+      services: [{
+        id: 11, name: 'Website Development', category: 'IT & Digital Services',
+        price_type: 'INSPECTION_REQUIRED', price_type_display: 'Inspection Required',
+        price_amount: null, max_price: null, formatted_price: 'Quote after requirements review',
+        currency: 'INR', contact_number: '+917736361739', description: 'Old desc', is_active: true,
+      }],
+    })
+    .mockResolvedValueOnce({ status: 'updated' })
+    .mockResolvedValueOnce({
+      services: [{
+        id: 11, name: 'Website Development', category: 'IT & Digital Services',
+        price_type: 'STARTING_FROM', price_type_display: 'Starting From',
+        price_amount: '3499.00', max_price: null, formatted_price: '₹3,499 onwards',
+        currency: 'INR', contact_number: '+917736361739', description: 'Starter ₹3,499 | Business ₹6,499 | Premium ₹9,999', is_active: true,
+      }],
+    });
+
+  render(<ServicesPage />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit Website Development' }));
+  const form = within(screen.getByRole('dialog', { name: 'Edit Service: Website Development' }));
+  fireEvent.change(form.getByLabelText('Price Type'), { target: { value: 'STARTING_FROM' } });
+  fireEvent.change(form.getByLabelText('Price amount'), { target: { value: '3499' } });
+  fireEvent.change(form.getByLabelText('Description'), { target: { value: 'Starter ₹3,499 | Business ₹6,499 | Premium ₹9,999' } });
+  fireEvent.click(form.getByRole('button', { name: 'Save Changes' }));
+
+  await waitFor(() => expect(fetchApi).toHaveBeenCalledWith('/api/services/11/', {
+    method: 'PATCH',
+    body: JSON.stringify({
+      name: 'Website Development',
+      category: 'IT & Digital Services',
+      price_type: 'STARTING_FROM',
+      price_amount: '3499',
+      max_price: null,
+      currency: 'INR',
+      contact_number: '+917736361739',
+      description: 'Starter ₹3,499 | Business ₹6,499 | Premium ₹9,999',
+    }),
+  }));
+  expect(await screen.findByText('₹3,499 onwards')).toBeInTheDocument();
+});

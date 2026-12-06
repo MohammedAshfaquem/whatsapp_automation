@@ -56,7 +56,22 @@ def get_customer_account_summary(customer: Customer) -> str:
     return "\n".join(lines)
 
 
-def build_contextual_prompt(customer_message, conversation, retrieved_context='No additional reference documents.', booking_context=None):
+def _format_ad_referral(ad_referral: Optional[dict]) -> str:
+    if not isinstance(ad_referral, dict):
+        return ''
+    lines = []
+    if ad_referral.get('headline'):
+        lines.append(f"Ad Headline: {ad_referral['headline']}")
+    if ad_referral.get('body'):
+        lines.append(f"Ad Body: {ad_referral['body']}")
+    if ad_referral.get('source_id'):
+        lines.append(f"Ad ID: {ad_referral['source_id']}")
+    if ad_referral.get('source_url'):
+        lines.append(f"Ad URL: {ad_referral['source_url']}")
+    return '\n'.join(lines)
+
+
+def build_contextual_prompt(customer_message, conversation, retrieved_context='No additional reference documents.', booking_context=None, ad_referral=None):
     tenant = getattr(conversation, 'tenant', None)
     services_context = get_services_formatted_text(tenant=tenant)
     if conversation.service:
@@ -82,11 +97,12 @@ def build_contextual_prompt(customer_message, conversation, retrieved_context='N
         retrieved_knowledge_text=retrieved_context,
         customer_name=conversation.customer.name,
         customer_account_data=get_customer_account_summary(conversation.customer),
+        ad_referral_context=_format_ad_referral(ad_referral),
         **context)
 
 
 
-def generate_reply(customer_message: str, conversation: Conversation) -> str:
+def generate_reply(customer_message: str, conversation: Conversation, ad_referral: Optional[dict] = None) -> str:
     """
     RAG pipeline:
     1. Always pull latest active services & prices from PostgreSQL (ensuring zero price latency).
@@ -100,6 +116,22 @@ def generate_reply(customer_message: str, conversation: Conversation) -> str:
     active_services_text = get_services_formatted_text(tenant=tenant)
 
     intent, entity = IntentService.detect_intent(customer_message)
+    ad_text = ''
+    if isinstance(ad_referral, dict):
+        ad_text = ' '.join(part for part in (ad_referral.get('headline', ''), ad_referral.get('body', '')) if part).strip()
+
+    if intent == IntentType.GREETING and ad_text:
+        ad_intent, ad_entity = IntentService.detect_intent(ad_text)
+        cust_name = conversation.customer.name if (conversation and conversation.customer and conversation.customer.name) else None
+        salutation = f"Hello {cust_name}!" if cust_name else "Hello!"
+        if ad_intent == IntentType.DISCOUNT_ENQUIRY and ad_entity is not None:
+            return f"{salutation}\n\n{ad_entity.answer}\n\nWhich plan or service would you like to discuss?"
+        if ad_intent == IntentType.SERVICE_PRICE and ad_entity is not None:
+            detail = generate_deterministic_reply(ad_intent, ad_entity, active_services_text, conversation, ad_text)
+            return f"{salutation}\n\n{detail}"
+        if GeminiChatService.is_configured():
+            intent = IntentType.UNKNOWN  # Let RAG greet and answer using live catalog + KB + ad context.
+
     # Business facts are deterministic. Use the LLM for open-ended questions only.
     if intent != IntentType.UNKNOWN:
         return generate_deterministic_reply(intent, entity, active_services_text, conversation, customer_message)
@@ -107,10 +139,13 @@ def generate_reply(customer_message: str, conversation: Conversation) -> str:
     if GeminiChatService.is_configured():
         try:
             # Semantic search in ChromaDB scoped to tenant
-            retrieved_chunks = retrieve_relevant_knowledge(customer_message, n_results=3, tenant=tenant)
+            rag_query = f"{ad_text}\n{customer_message}".strip() if ad_text else customer_message
+            retrieved_chunks = retrieve_relevant_knowledge(rag_query, n_results=3, tenant=tenant)
             retrieved_context_text = format_retrieved_context(retrieved_chunks)
 
-            rag_prompt = build_contextual_prompt(customer_message, conversation, retrieved_context_text)
+            rag_prompt = build_contextual_prompt(
+                customer_message, conversation, retrieved_context_text, ad_referral=ad_referral
+            )
 
             # Generate via Gemini
             ai_reply = GeminiChatService.generate_reply(rag_prompt)
@@ -158,7 +193,8 @@ def generate_deterministic_reply(
     Formulate accurate replies grounded strictly in current PostgreSQL database records.
     Supports natural Malayalam and Manglish replies if detected.
     """
-    profile = BusinessProfile.get_active()
+    tenant = getattr(conversation, 'tenant', None) if conversation else None
+    profile = BusinessProfile.get_active(tenant=tenant)
     from apps.business.domain import is_it_business
     if is_it_business():
         from .it_services import business_reply

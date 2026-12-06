@@ -164,7 +164,13 @@ class IntentService:
 
     @classmethod
     def is_discount_enquiry(cls, message):
-        return any(re.search(pattern, message.strip().lower()) for pattern in cls.DISCOUNT_PATTERNS)
+        lower = message.strip().lower()
+        if any(re.search(pattern, lower) for pattern in cls.DISCOUNT_PATTERNS):
+            return True
+        return bool(
+            re.search(r'\boffer\b', lower)
+            and not re.search(r'\b(?:do\s+you|what\s+(?:[\w\s]{0,30}\b)?you|can\s+you|will\s+you|we)\s+offer\b', lower)
+        )
 
     @staticmethod
     def ac_problem_kind(message):
@@ -181,6 +187,13 @@ class IntentService:
             return 'general'
         return None
 
+    @staticmethod
+    def _scoped_qs(model):
+        from apps.tenants.context import get_current_tenant
+        tenant = get_current_tenant()
+        qs = model.objects.filter(is_active=True)
+        return qs.filter(tenant=tenant) if tenant is not None else qs
+
     @classmethod
     def detect_intent(cls, message: str) -> Tuple[IntentType, Optional[object]]:
         """
@@ -193,7 +206,7 @@ class IntentService:
         if msg.startswith("book_service_") or msg.startswith("book_"):
             raw_id = re.sub(r'^[a-z_]+', '', msg)
             try:
-                svc = Service.objects.filter(id=int(raw_id), is_active=True).first()
+                svc = cls._scoped_qs(Service).filter(id=int(raw_id)).first()
                 return IntentType.BOOKING_START, svc
             except (ValueError, TypeError):
                 pass
@@ -201,7 +214,7 @@ class IntentService:
         if msg.startswith("check_price_") or msg.startswith("price_"):
             raw_id = re.sub(r'^[a-z_]+', '', msg)
             try:
-                svc = Service.objects.filter(id=int(raw_id), is_active=True).first()
+                svc = cls._scoped_qs(Service).filter(id=int(raw_id)).first()
                 return IntentType.SERVICE_PRICE, svc
             except (ValueError, TypeError):
                 pass
@@ -212,7 +225,7 @@ class IntentService:
         if re.match(r'^(?:service|select_service)_\d+$', msg):
             raw_id = re.sub(r'^[a-z_]+', '', msg)
             try:
-                svc = Service.objects.filter(id=int(raw_id), is_active=True).first()
+                svc = cls._scoped_qs(Service).filter(id=int(raw_id)).first()
                 if svc:
                     return IntentType.SERVICE_SELECT, svc
             except (ValueError, TypeError):
@@ -234,10 +247,8 @@ class IntentService:
 
         # Offer questions stay in scope even when they mention booking or a service.
         if cls.is_discount_enquiry(msg):
-            faq = cls.find_matching_faq(msg)
-            if faq and cls.is_discount_enquiry(faq.question):
-                return IntentType.DISCOUNT_ENQUIRY, faq
-            return IntentType.DISCOUNT_ENQUIRY, None
+            faq = cls.find_matching_offer_faq(msg)
+            return IntentType.DISCOUNT_ENQUIRY, faq
 
         # 2. New Booking intent
         if re.search(r'\b(book cheyy|booking venam|visit venam)\b|ബുക്ക്|बुक', msg):
@@ -262,7 +273,7 @@ class IntentService:
                 raw_id = re.sub(r'^[a-z_]+', '', msg)
                 try:
                     from apps.business.models import Product
-                    prod = Product.objects.filter(id=int(raw_id), is_active=True).first()
+                    prod = cls._scoped_qs(Product).filter(id=int(raw_id)).first()
                     if prod:
                         return IntentType.BOOKING_START, prod
                 except (ValueError, TypeError):
@@ -272,7 +283,7 @@ class IntentService:
                 raw_id = re.sub(r'^[a-z_]+', '', msg)
                 try:
                     from apps.business.models import Product
-                    prod = Product.objects.filter(id=int(raw_id), is_active=True).first()
+                    prod = cls._scoped_qs(Product).filter(id=int(raw_id)).first()
                     if prod:
                         return IntentType.PRODUCT_ENQUIRY, prod
                 except (ValueError, TypeError):
@@ -362,7 +373,7 @@ class IntentService:
                                      (cls.WARRANTY_PATTERNS, IntentType.WARRANTY_POLICY)):
                 if any(re.search(pat, msg) for pat in patterns):
                     return intent, None
-            repair = Service.objects.filter(is_active=True, name__icontains='repair').first()
+            repair = cls._scoped_qs(Service).filter(name__icontains='repair').first()
             return IntentType.AC_PROBLEM, repair
 
         # 3. Specific Service Price / Lookup Enquiry
@@ -440,7 +451,7 @@ class IntentService:
         Handles negations and prevents premature matching of custom agency requests.
         """
         from apps.business.models import Product
-        active_products = Product.objects.filter(is_active=True)
+        active_products = cls._scoped_qs(Product)
         if not active_products.exists():
             return None
 
@@ -561,7 +572,7 @@ class IntentService:
         """
         Search active services in PostgreSQL matching keywords in the message.
         """
-        active_services = Service.objects.filter(is_active=True)
+        active_services = cls._scoped_qs(Service)
 
         # Check if message is a service button ID like 'service_1' or 'select_service_1'
         m = re.match(r'^(?:service|select_service)_(\d+)$', message_lower)
@@ -639,7 +650,7 @@ class IntentService:
         """
         Search active FAQs whose questions contain key query terms.
         """
-        faqs = FAQ.objects.filter(is_active=True)
+        faqs = cls._scoped_qs(FAQ)
         words = set(re.findall(r'\b\w{4,}\b', message_lower))
         best_match = None
         best_score = 0
@@ -652,3 +663,32 @@ class IntentService:
                 best_match = faq
 
         return best_match
+
+    @classmethod
+    def find_matching_offer_faq(cls, message_lower: str) -> Optional[FAQ]:
+        """Match active offer/discount FAQs for short Meta Ad or generic offer enquiries."""
+        exact = cls.find_matching_faq(message_lower)
+        if exact and cls.is_discount_enquiry(exact.question):
+            return exact
+
+        offer_faqs = [
+            f for f in cls._scoped_qs(FAQ).order_by('id')
+            if cls.is_discount_enquiry(f.question) or any(w in (f.category or '').lower() for w in ('offer', 'discount', 'promo', 'deal'))
+        ]
+        if not offer_faqs:
+            return None
+
+        stopwords = {'offer', 'offers', 'discount', 'discounts', 'deal', 'deals', 'promo', 'promos', 'any', 'your', 'what', 'have', 'with', 'this', 'that', 'best', 'price', 'rate'}
+        msg_tokens = set(re.findall(r'\b\w{4,}\b', message_lower)) - stopwords
+        if msg_tokens:
+            scored = []
+            for f in offer_faqs:
+                faq_tokens = set(re.findall(r'\b\w{4,}\b', f"{f.question} {f.category} {f.answer}".lower())) - stopwords
+                overlap = len(msg_tokens.intersection(faq_tokens))
+                if overlap > 0:
+                    scored.append((overlap, f))
+            if scored:
+                scored.sort(key=lambda pair: pair[0], reverse=True)
+                return scored[0][1]
+
+        return offer_faqs[0]

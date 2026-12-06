@@ -44,7 +44,8 @@ def business_reply(intent, entity, catalog, conversation, profile, customer_mess
 
     # 3. Overview of Neoriz Solutions (Agency services + Products)
     if intent == IntentType.SERVICE_LIST or re.search(r'\b(?:what\s+(?:do\s+you|does\s+neoriz)\s+do|about\s+neoriz|tell\s+me\s+about\s+neoriz)\b', lower_msg):
-        prod_text = get_products_summary()
+        tenant = getattr(conversation, 'tenant', None) if conversation else None
+        prod_text = get_products_summary(tenant=tenant)
         overview = (
             f"*{company}* is a software development and digital technology agency based in Kochi Infopark, Kerala (https://neorizsolutions.com).\n\n"
             f"*1. Digital Agency Services:*\n"
@@ -115,9 +116,13 @@ def business_reply(intent, entity, catalog, conversation, profile, customer_mess
                 f"• *{p2.name}*: Based on monthly customer enquiry volume and team size (Meta conversation charges at actuals).\n\n"
                 f"Would you like our team to prepare a combined quote?"
             )
+        tenant = getattr(conversation, 'tenant', None) if conversation else None
         prod = entity if isinstance(entity, Product) else None
         if not prod:
-            prod = Product.objects.filter(is_active=True).first()
+            qs = Product.objects.filter(is_active=True)
+            if tenant:
+                qs = qs.filter(tenant=tenant)
+            prod = qs.first()
         if not prod:
             return "Please contact our sales team to confirm product pricing."
 
@@ -190,9 +195,13 @@ def business_reply(intent, entity, catalog, conversation, profile, customer_mess
                 f"We can tailor a bundled deployment or arrange separate walkthrough demos for each. "
                 f"Which area would you like to explore first?"
             )
+        tenant = getattr(conversation, 'tenant', None) if conversation else None
         prod = entity if isinstance(entity, Product) else None
         if not prod:
-            prod = Product.objects.filter(is_active=True).first()
+            qs = Product.objects.filter(is_active=True)
+            if tenant:
+                qs = qs.filter(tenant=tenant)
+            prod = qs.first()
         if prod:
             caps = prod.capabilities.filter(is_active=True, status=FeatureAvailability.AVAILABLE)
             cap_bullets = "\n".join(f"• *{c.name}* — {c.description}" for c in caps[:4])

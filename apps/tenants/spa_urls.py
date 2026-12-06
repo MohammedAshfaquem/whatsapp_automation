@@ -66,6 +66,7 @@ urlpatterns = [
 
     # Services
     path('services/', spa_api.services_api, name='api-services'),
+    path('services/<int:service_id>/', spa_api.service_detail_api, name='api-service-detail'),
     path('services/<int:service_id>/availability/', spa_api.service_availability_api, name='api-service-availability'),
 
     # Knowledge Base
@@ -73,6 +74,8 @@ urlpatterns = [
     path('knowledge/faqs/', spa_api.knowledge_faq_create_api, name='api-knowledge-faq-create'),
     path('knowledge/faqs/<int:faq_id>/', spa_api.knowledge_faq_delete_api, name='api-knowledge-faq-delete'),
     path('knowledge/documents/', spa_api.knowledge_doc_create_api, name='api-knowledge-doc-create'),
+    path('knowledge/documents/<int:doc_id>/', spa_api.knowledge_doc_detail_api, name='api-knowledge-doc-detail'),
+    path('knowledge/documents/<int:doc_id>/', spa_api.knowledge_doc_detail_api, name='api-knowledge-doc-detail'),
 
     # Team & Settings
     path('team/', spa_api.team_api, name='api-team'),
@@ -99,6 +102,7 @@ urlpatterns = [
     path('platform/tenants/', spa_api.platform_tenants_api, name='api-platform-tenants'),
     path('platform/services/clients/', spa_api.platform_service_clients_api, name='api-platform-service-clients'),
     path('platform/tenants/<int:tenant_id>/services/', spa_api.platform_service_catalog_api, name='api-platform-service-catalog'),
+    path('platform/tenants/<int:tenant_id>/services/<int:service_id>/', spa_api.platform_service_detail_api, name='api-platform-service-detail'),
     path('platform/tenants/<int:tenant_id>/services/<int:service_id>/availability/', spa_api.platform_service_availability_api, name='api-platform-service-availability'),
     path('platform/tenants/<int:tenant_id>/toggle/', spa_api.platform_tenant_toggle_api, name='api-platform-tenant-toggle'),
     path('platform/tenants/<int:tenant_id>/delete/', spa_api.platform_tenant_delete_api, name='api-platform-tenant-delete'),

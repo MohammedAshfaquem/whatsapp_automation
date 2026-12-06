@@ -2,7 +2,7 @@ import Modal from '../components/Modal';
 import React, { useEffect, useState } from 'react';
 import { FAQ, KnowledgeDocument } from '../types';
 import { fetchApi } from '../api/client';
-import { Plus, Trash2 } from 'lucide-react';
+import { Plus, Trash2, Pencil } from 'lucide-react';
 
 export const KnowledgePage: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'faqs' | 'docs'>('faqs');
@@ -12,12 +12,14 @@ export const KnowledgePage: React.FC = () => {
 
   // FAQ Modal
   const [showFaqModal, setShowFaqModal] = useState(false);
+  const [editingFaq, setEditingFaq] = useState<FAQ | null>(null);
   const [faqQuestion, setFaqQuestion] = useState('');
   const [faqAnswer, setFaqAnswer] = useState('');
   const [faqCategory, setFaqCategory] = useState('General');
 
   // Document Modal
   const [showDocModal, setShowDocModal] = useState(false);
+  const [editingDoc, setEditingDoc] = useState<KnowledgeDocument | null>(null);
   const [docTitle, setDocTitle] = useState('');
   const [docCategory, setDocCategory] = useState('POLICY');
   const [docContent, setDocContent] = useState('');
@@ -44,17 +46,37 @@ export const KnowledgePage: React.FC = () => {
     loadData();
   }, []);
 
-  const handleCreateFaq = async (e: React.FormEvent) => {
+  const openNewFaqModal = () => {
+    setEditingFaq(null);
+    setFaqQuestion('');
+    setFaqAnswer('');
+    setFaqCategory('General');
+    setError(null);
+    setShowFaqModal(true);
+  };
+
+  const openEditFaqModal = (faq: FAQ) => {
+    setEditingFaq(faq);
+    setFaqQuestion(faq.question || '');
+    setFaqAnswer(faq.answer || '');
+    setFaqCategory(faq.category || 'General');
+    setError(null);
+    setShowFaqModal(true);
+  };
+
+  const handleSaveFaq = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!faqQuestion.trim() || !faqAnswer.trim()) return;
     try {
       setSaving(true);
       setError(null);
-      await fetchApi('/api/knowledge/faqs/', {
-        method: 'POST',
+      const url = editingFaq ? `/api/knowledge/faqs/${editingFaq.id}/` : '/api/knowledge/faqs/';
+      await fetchApi(url, {
+        method: editingFaq ? 'PATCH' : 'POST',
         body: JSON.stringify({ question: faqQuestion.trim(), answer: faqAnswer.trim(), category: faqCategory }),
       });
       setShowFaqModal(false);
+      setEditingFaq(null);
       setFaqQuestion('');
       setFaqAnswer('');
       await loadData();
@@ -75,24 +97,54 @@ export const KnowledgePage: React.FC = () => {
     }
   };
 
-  const handleCreateDoc = async (e: React.FormEvent) => {
+  const openNewDocModal = () => {
+    setEditingDoc(null);
+    setDocTitle('');
+    setDocCategory('POLICY');
+    setDocContent('');
+    setError(null);
+    setShowDocModal(true);
+  };
+
+  const openEditDocModal = (doc: KnowledgeDocument) => {
+    setEditingDoc(doc);
+    setDocTitle(doc.title || '');
+    setDocCategory(doc.category || 'POLICY');
+    setDocContent(doc.content || '');
+    setError(null);
+    setShowDocModal(true);
+  };
+
+  const handleSaveDoc = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!docTitle.trim() || !docContent.trim()) return;
     try {
       setSaving(true);
       setError(null);
-      await fetchApi('/api/knowledge/documents/', {
-        method: 'POST',
+      const url = editingDoc ? `/api/knowledge/documents/${editingDoc.id}/` : '/api/knowledge/documents/';
+      await fetchApi(url, {
+        method: editingDoc ? 'PATCH' : 'POST',
         body: JSON.stringify({ title: docTitle.trim(), category: docCategory, content: docContent.trim() }),
       });
       setShowDocModal(false);
+      setEditingDoc(null);
       setDocTitle('');
       setDocContent('');
       await loadData();
     } catch (err: any) {
-      setError(err?.error || 'Could not upload document');
+      setError(err?.error || 'Could not save document');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleDeleteDoc = async (id: number) => {
+    if (!confirm('Are you sure you want to delete this Knowledge Document?')) return;
+    try {
+      await fetchApi(`/api/knowledge/documents/${id}/`, { method: 'DELETE' });
+      await loadData();
+    } catch (err: any) {
+      alert(err?.error || 'Could not delete document');
     }
   };
 
@@ -108,11 +160,11 @@ export const KnowledgePage: React.FC = () => {
 
         <div style={{ display: 'flex', gap: '0.75rem' }}>
           {activeTab === 'faqs' ? (
-            <button onClick={() => setShowFaqModal(true)} className="btn btn-primary">
+            <button onClick={openNewFaqModal} className="btn btn-primary">
               <Plus size={16} /> Add FAQ
             </button>
           ) : (
-            <button onClick={() => setShowDocModal(true)} className="btn btn-primary">
+            <button onClick={openNewDocModal} className="btn btn-primary">
               <Plus size={16} /> Upload Document
             </button>
           )}
@@ -178,9 +230,14 @@ export const KnowledgePage: React.FC = () => {
                     {f.answer}
                   </p>
                 </div>
-                <button onClick={() => handleDeleteFaq(f.id)} className="btn btn-sm btn-danger" style={{ marginLeft: '1rem' }}>
-                  <Trash2 size={14} />
-                </button>
+                <div style={{ display: 'flex', gap: '0.4rem', marginLeft: '1rem' }}>
+                  <button type="button" onClick={() => openEditFaqModal(f)} className="btn btn-sm btn-secondary" aria-label={`Edit FAQ ${f.question}`}>
+                    <Pencil size={14} />
+                  </button>
+                  <button type="button" onClick={() => handleDeleteFaq(f.id)} className="btn btn-sm btn-danger" aria-label={`Delete FAQ ${f.question}`}>
+                    <Trash2 size={14} />
+                  </button>
+                </div>
               </div>
             ))
           )}
@@ -196,13 +253,23 @@ export const KnowledgePage: React.FC = () => {
             </div>
           ) : (
             documents.map((d) => (
-              <div key={d.id} className="card">
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.5rem' }}>
-                  <span className="badge badge-blue">{d.category}</span>
-                  <h3 style={{ fontSize: '1rem', fontWeight: 600, color: "var(--text-main)" }}>{d.title}</h3>
+              <div key={d.id} className="card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                <div style={{ flex: 1 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.5rem' }}>
+                    <span className="badge badge-blue">{d.category}</span>
+                    <h3 style={{ fontSize: '1rem', fontWeight: 600, color: "var(--text-main)" }}>{d.title}</h3>
+                  </div>
+                  <div style={{ fontSize: '0.85rem', color: "var(--text-muted)", maxHeight: '5rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'pre-wrap' }}>
+                    {d.content}
+                  </div>
                 </div>
-                <div style={{ fontSize: '0.85rem', color: "var(--text-muted)", maxHeight: '5rem', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                  {d.content}
+                <div style={{ display: 'flex', gap: '0.4rem', marginLeft: '1rem' }}>
+                  <button type="button" onClick={() => openEditDocModal(d)} className="btn btn-sm btn-secondary" aria-label={`Edit document ${d.title}`}>
+                    <Pencil size={14} />
+                  </button>
+                  <button type="button" onClick={() => handleDeleteDoc(d.id)} className="btn btn-sm btn-danger" aria-label={`Delete document ${d.title}`}>
+                    <Trash2 size={14} />
+                  </button>
                 </div>
               </div>
             ))
@@ -210,11 +277,11 @@ export const KnowledgePage: React.FC = () => {
         </div>
       )}
 
-      {/* Add FAQ Modal */}
+      {/* Add / Edit FAQ Modal */}
       {showFaqModal && (
-        <Modal title={"Add FAQ"} onClose={() => setShowFaqModal(false)}>
+        <Modal title={editingFaq ? "Edit FAQ" : "Add FAQ"} onClose={() => { setShowFaqModal(false); setEditingFaq(null); }}>
             
-            <form onSubmit={handleCreateFaq} style={{ padding: '1.25rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+            <form onSubmit={handleSaveFaq} style={{ padding: '1.25rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
               {error && <div style={{ color: "var(--danger)", fontSize: '0.85rem' }}>{error}</div>}
               <div>
                 <label style={{ fontSize: '0.8rem', color: "var(--text-muted)", display: 'block', marginBottom: '0.35rem' }}>Category</label>
@@ -229,18 +296,18 @@ export const KnowledgePage: React.FC = () => {
                 <textarea rows={4} required value={faqAnswer} onChange={(e) => setFaqAnswer(e.target.value)} className="input-field" placeholder="We operate Monday to Friday 9 AM to 6 PM IST." />
               </div>
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem' }}>
-                <button type="button" onClick={() => setShowFaqModal(false)} className="btn btn-secondary">Cancel</button>
+                <button type="button" onClick={() => { setShowFaqModal(false); setEditingFaq(null); }} className="btn btn-secondary">Cancel</button>
                 <button type="submit" disabled={saving} className="btn btn-primary">{saving ? 'Saving...' : 'Save FAQ'}</button>
               </div>
             </form>
           </Modal>
       )}
 
-      {/* Add Document Modal */}
+      {/* Add / Edit Document Modal */}
       {showDocModal && (
-        <Modal title={"Upload Knowledge Document"} onClose={() => setShowDocModal(false)}>
+        <Modal title={editingDoc ? "Edit Knowledge Document" : "Upload Knowledge Document"} onClose={() => { setShowDocModal(false); setEditingDoc(null); }}>
             
-            <form onSubmit={handleCreateDoc} style={{ padding: '1.25rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+            <form onSubmit={handleSaveDoc} style={{ padding: '1.25rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
               {error && <div style={{ color: "var(--danger)", fontSize: '0.85rem' }}>{error}</div>}
               <div>
                 <label style={{ fontSize: '0.8rem', color: "var(--text-muted)", display: 'block', marginBottom: '0.35rem' }}>Document Title *</label>
@@ -260,7 +327,7 @@ export const KnowledgePage: React.FC = () => {
                 <textarea rows={6} required value={docContent} onChange={(e) => setDocContent(e.target.value)} className="input-field" placeholder="Full text content for vector store ingestion..." />
               </div>
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem' }}>
-                <button type="button" onClick={() => setShowDocModal(false)} className="btn btn-secondary">Cancel</button>
+                <button type="button" onClick={() => { setShowDocModal(false); setEditingDoc(null); }} className="btn btn-secondary">Cancel</button>
                 <button type="submit" disabled={saving} className="btn btn-primary">{saving ? 'Uploading...' : 'Save Document'}</button>
               </div>
             </form>

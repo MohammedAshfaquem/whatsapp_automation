@@ -13,6 +13,24 @@ from .delivery import dispatch
 logger = logging.getLogger(__name__)
 
 
+def _extract_ad_referral(message):
+    """Extract bounded Click-to-WhatsApp Meta Ad referral fields when present."""
+    raw = message.get('referral')
+    if not isinstance(raw, dict):
+        return None
+    ad = {
+        'source_type': str(raw.get('source_type') or '')[:40].strip(),
+        'source_id': str(raw.get('source_id') or '')[:80].strip(),
+        'source_url': str(raw.get('source_url') or '')[:300].strip(),
+        'headline': str(raw.get('headline') or '')[:200].strip(),
+        'body': str(raw.get('body') or '')[:500].strip(),
+        'media_type': str(raw.get('media_type') or '')[:40].strip(),
+        'ctwa_clid': str(raw.get('ctwa_clid') or '')[:200].strip(),
+    }
+    cleaned = {k: v for k, v in ad.items() if v}
+    return cleaned or None
+
+
 def process_events(payload, tenant=None):
     processed = 0
     failures = 0
@@ -110,6 +128,9 @@ def process_events(payload, tenant=None):
                         }
                     if flow_response is not None:
                         image_options['flow_response'] = flow_response
+                    ad_referral = _extract_ad_referral(message)
+                    if ad_referral is not None:
+                        image_options['ad_referral'] = ad_referral
                     result = ConversationService.process_message(phone_number=phone, message_text=text,
                         channel=ChannelChoice.WHATSAPP, external_message_id=message_id,
                         customer_name=names.get(sender.lstrip('+')), external_timestamp=source_time,

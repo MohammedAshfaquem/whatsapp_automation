@@ -1,3 +1,4 @@
+from contextlib import contextmanager
 import threading
 from typing import Optional
 from django.contrib.auth.models import User
@@ -20,6 +21,17 @@ def clear_current_tenant():
     """Clear the tenant from thread-local storage."""
     if hasattr(_thread_locals, 'tenant'):
         del _thread_locals.tenant
+
+
+@contextmanager
+def tenant_context(tenant: Optional[Tenant]):
+    """Temporarily scope thread-local tenant lookup, restoring the previous value on exit."""
+    previous = get_current_tenant()
+    set_current_tenant(tenant)
+    try:
+        yield
+    finally:
+        set_current_tenant(previous)
 
 
 def get_user_membership(user: User, tenant: Optional[Tenant]) -> Optional[TenantMembership]:
