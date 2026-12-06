@@ -144,7 +144,8 @@ def process_events(payload, tenant=None):
                         conv_is_bot = True
                         if conv_id:
                             conv_is_bot = Conversation.objects.filter(id=conv_id, status=ConversationStatus.BOT_ACTIVE).exists()
-                        if conv_is_bot:
+                        is_handover_reply = bool(result.get('handover_required'))
+                        if conv_is_bot or is_handover_reply:
                             dedup = f'reply:{tenant.id}:{message_id}' if tenant else f'reply:{message_id}'
                             record, _ = WhatsAppDelivery.objects.get_or_create(
                                 tenant=tenant,
@@ -155,6 +156,7 @@ def process_events(payload, tenant=None):
                                         'text': result['reply'],
                                         'conversation_id': conv_id,
                                         'sender_type': 'BOT',
+                                        'is_handover_reply': is_handover_reply,
                                         'options': result.get('options'),
                                         'flow': result.get('flow')
                                     }

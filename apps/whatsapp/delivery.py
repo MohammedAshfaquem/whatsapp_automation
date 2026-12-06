@@ -56,7 +56,9 @@ def dispatch(delivery_id):
         # A takeover waits for a request already in flight; pending bot sends are suppressed.
         kind = sender_kind(record)
         campaign_ok, campaign_error = getattr(record, '_campaign_check', (True, ''))
-        if not campaign_ok or (kind and kind != 'CAMPAIGN' and (not conversation or (kind == 'BOT' and conversation.status != 'BOT_ACTIVE')
+        is_handover_reply = bool((record.payload or {}).get('is_handover_reply'))
+        if not campaign_ok or (kind and kind != 'CAMPAIGN' and (not conversation
+                     or (kind == 'BOT' and conversation.status != 'BOT_ACTIVE' and not (is_handover_reply and conversation.status == 'HUMAN_HANDOVER'))
                      or (kind == 'HUMAN' and conversation.status != 'HUMAN_HANDOVER'))):
             record.status = 'BLOCKED'
             record.last_error = campaign_error or 'Suppressed: unknown origin or conversation mode changed before provider dispatch'

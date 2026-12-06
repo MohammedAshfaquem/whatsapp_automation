@@ -560,8 +560,14 @@ class ConversationService:
                 if interpreted:
                     return interpreted
             return ChatReply(reply_text, booking_id=booking_id)
+        if message.startswith('check_offer_'):
+            return services.show_offer(message, conversation)
         if message.startswith('check_price_'):
             return services.show_price(message, conversation)
+        if message.startswith('product_'):
+            return services.show_product(message, conversation)
+        if message.lower() in ('view_products', 'products', 'our products'):
+            return services.list_products(conversation)
         if message.startswith(('service_', 'select_service_')) or intent == IntentType.SERVICE_SELECT:
             return services.select_service(message, conversation, entity, prepared.text_reply)
         if intent == IntentType.SERVICE_LIST or message.lower() in ('view_services', 'all_services', 'options'):
@@ -657,7 +663,23 @@ class ConversationService:
                 if isinstance(matched_entity, Service):
                     options.insert(0, choice(f'book_service_{matched_entity.id}', 'book', language))
             else:
-                options = [choice('view_services', 'view', language), choice('book', 'book', language), choice('talk to agent', 'human', language)]
+                from apps.business.domain import is_it_business
+                from apps.business.models import Product
+                has_products = False
+                if is_it_business() and (intent == IntentType.GREETING or message.lower() in ('main menu', 'menu', 'start fresh', 'booking_start_fresh')):
+                    prod_qs = Product.objects.filter(is_active=True)
+                    if conversation.tenant_id:
+                        prod_qs = prod_qs.filter(tenant=conversation.tenant)
+                    has_products = prod_qs.exists()
+                if has_products:
+                    options = [
+                        {'id': 'view_services', 'title': say('view', language), 'description': 'Websites, Apps, Software & UI/UX'},
+                        {'id': 'view_products', 'title': 'Explore Products', 'description': 'TABLO & WhatsApp Automation + CRM'},
+                        {'id': 'book', 'title': say('book', language), 'description': 'Schedule a project or demo call'},
+                        {'id': 'talk to agent', 'title': say('human', language), 'description': 'Connect directly with our team'},
+                    ]
+                else:
+                    options = [choice('view_services', 'view', language), choice('book', 'book', language), choice('talk to agent', 'human', language)]
         if options:
             # Translate fixed labels even when the selected branch built them in English.
             labels = {'Check Price': 'price', 'Book Appointment': 'book', 'View Services': 'view'}

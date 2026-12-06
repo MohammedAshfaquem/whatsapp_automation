@@ -125,7 +125,10 @@ def generate_reply(customer_message: str, conversation: Conversation, ad_referra
         cust_name = conversation.customer.name if (conversation and conversation.customer and conversation.customer.name) else None
         salutation = f"Hello {cust_name}!" if cust_name else "Hello!"
         if ad_intent == IntentType.DISCOUNT_ENQUIRY and ad_entity is not None:
-            return f"{salutation}\n\n{ad_entity.answer}\n\nWhich plan or service would you like to discuss?"
+            from apps.services.models import ServiceOffer
+            from apps.services.offers import format_offer_reply
+            offer_text = format_offer_reply(ad_entity) if isinstance(ad_entity, ServiceOffer) else ad_entity.answer
+            return f"{salutation}\n\n{offer_text}\n\nWhich plan or service would you like to discuss?"
         if ad_intent == IntentType.SERVICE_PRICE and ad_entity is not None:
             detail = generate_deterministic_reply(ad_intent, ad_entity, active_services_text, conversation, ad_text)
             return f"{salutation}\n\n{detail}"
@@ -223,6 +226,10 @@ def generate_deterministic_reply(
 
     if intent == IntentType.DISCOUNT_ENQUIRY:
         language = conversation.customer.preferred_language if conversation else 'en'
+        from apps.services.models import ServiceOffer
+        from apps.services.offers import format_offer_reply
+        if isinstance(matched_entity, ServiceOffer):
+            return f"{say('listed_offer_info', language)}\n{format_offer_reply(matched_entity)}\n\n{say('offer_eligibility', language)}"
         if matched_entity:
             return f"{say('listed_offer_info', language)}\n{matched_entity.answer}\n\n{say('offer_eligibility', language)}"
         return say('no_offer_details', language)
@@ -329,10 +336,11 @@ def generate_deterministic_reply(
     elif intent == IntentType.BOOKING_STATUS:
         if conversation and conversation.customer:
             bookings, total, offset, scope = booking_history_page(conversation.customer, customer_message)
+            is_it = is_it_business()
             if bookings:
                 booking_lines = []
                 for b in bookings:
-                    svc_name = b.service.name if b.service else "AC Service"
+                    svc_name = b.service.name if b.service else ("IT Consultation" if is_it else "AC Service")
                     status_str = b.get_status_display()
                     date_str = str(b.preferred_date) if b.preferred_date else "Pending scheduling"
                     slot_str = f" ({b.preferred_time_slot})" if b.preferred_time_slot else ""
@@ -342,16 +350,25 @@ def generate_deterministic_reply(
                 prefix = f"Hi {cust_name}, here" if cust_name else "Here"
                 heading = (f'your bookings ({offset + 1}–{offset + len(bookings)} of {total})'
                            if scope == 'all' else 'your latest booking details')
+                footer = (
+                    "\n\nNeed to reschedule or speak with our team? Reply 'talk to team' or let us know!"
+                    if is_it else
+                    "\n\nNeed to reschedule or speak with our technician? Reply 'talk to agent' or let us know!"
+                )
                 return (
                     f"{prefix} are {heading}:\n\n"
-                    + "\n\n".join(booking_lines) +
-                    "\n\nNeed to reschedule or speak with our technician? Reply 'talk to agent' or let us know!"
+                    + "\n\n".join(booking_lines) + footer
                 )
             else:
                 prefix = f"Hi {cust_name}, we" if cust_name else "We"
+                cta = (
+                    "Would you like to schedule a new consultation? Reply 'book' to get started!"
+                    if is_it else
+                    "Would you like to schedule a new AC service? Reply 'book' to get started!"
+                )
                 return (
                     f"{prefix} don't have any bookings registered under your phone number ({conversation.customer.phone_number}).\n\n"
-                    f"Would you like to schedule a new AC service? Reply 'book' to get started!"
+                    f"{cta}"
                 )
         return "Please provide your booking reference number or contact our office."
 

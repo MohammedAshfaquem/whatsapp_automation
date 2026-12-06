@@ -1,4 +1,5 @@
 import Modal from '../components/Modal';
+import { ServiceOffersPanel } from '../components/services/ServiceOffersPanel';
 import React, { useEffect, useState } from 'react';
 import { Service } from '../types';
 import { fetchApi } from '../api/client';
@@ -26,6 +27,7 @@ export const ServicesPage: React.FC<{ client?: { id: number; name: string } }> =
   const [catalogError, setCatalogError] = useState<string | null>(null);
   const [updatingServiceId, setUpdatingServiceId] = useState<number | null>(null);
   const [showInactive, setShowInactive] = useState(false);
+  const [activeTab, setActiveTab] = useState<'catalog' | 'offers'>('catalog');
 
   const loadServices = async (includeInactive = showInactive) => {
     try {
@@ -157,17 +159,40 @@ export const ServicesPage: React.FC<{ client?: { id: number; name: string } }> =
             </>
           )}
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-          <label style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.82rem', color: 'var(--text-muted)', cursor: 'pointer' }}>
-            <input type="checkbox" checked={showInactive} onChange={(e) => setShowInactive(e.target.checked)} />
-            Show inactive
-          </label>
-          <button onClick={openAddModal} className="btn btn-primary">
-            <Plus size={16} /> Add Service
-          </button>
-        </div>
+        {activeTab === 'catalog' && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.82rem', color: 'var(--text-muted)', cursor: 'pointer' }}>
+              <input type="checkbox" checked={showInactive} onChange={(e) => setShowInactive(e.target.checked)} />
+              Show inactive
+            </label>
+            <button onClick={openAddModal} className="btn btn-primary">
+              <Plus size={16} /> Add Service
+            </button>
+          </div>
+        )}
       </div>
 
+      <div style={{ display: 'flex', gap: '0.5rem', borderBottom: '1px solid var(--border)', paddingBottom: '0.5rem' }}>
+        <button
+          type="button"
+          onClick={() => setActiveTab('catalog')}
+          className={`btn btn-sm ${activeTab === 'catalog' ? 'btn-primary' : 'btn-secondary'}`}
+        >
+          Services Catalog
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('offers')}
+          className={`btn btn-sm ${activeTab === 'offers' ? 'btn-primary' : 'btn-secondary'}`}
+        >
+          Offers
+        </button>
+      </div>
+
+      {activeTab === 'offers' ? (
+        <ServiceOffersPanel client={client} services={services} />
+      ) : (
+        <>
       {catalogError && <p role="alert" style={{ color: 'var(--danger)' }}>{catalogError}</p>}
       <div className="table-container">
         <table className="custom-table">
@@ -239,6 +264,8 @@ export const ServicesPage: React.FC<{ client?: { id: number; name: string } }> =
           </tbody>
         </table>
       </div>
+        </>
+      )}
 
       {showAddModal && (
         <Modal

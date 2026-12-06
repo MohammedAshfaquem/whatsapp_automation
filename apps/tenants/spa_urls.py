@@ -66,6 +66,9 @@ urlpatterns = [
 
     # Services
     path('services/', spa_api.services_api, name='api-services'),
+    path('services/offers/', spa_api.service_offers_api, name='api-service-offers'),
+    path('services/offers/<int:offer_id>/', spa_api.service_offer_detail_api, name='api-service-offer-detail'),
+    path('services/offers/<int:offer_id>/availability/', spa_api.service_offer_availability_api, name='api-service-offer-availability'),
     path('services/<int:service_id>/', spa_api.service_detail_api, name='api-service-detail'),
     path('services/<int:service_id>/availability/', spa_api.service_availability_api, name='api-service-availability'),
 
@@ -102,6 +105,9 @@ urlpatterns = [
     path('platform/tenants/', spa_api.platform_tenants_api, name='api-platform-tenants'),
     path('platform/services/clients/', spa_api.platform_service_clients_api, name='api-platform-service-clients'),
     path('platform/tenants/<int:tenant_id>/services/', spa_api.platform_service_catalog_api, name='api-platform-service-catalog'),
+    path('platform/tenants/<int:tenant_id>/services/offers/', spa_api.platform_service_offers_api, name='api-platform-service-offers'),
+    path('platform/tenants/<int:tenant_id>/services/offers/<int:offer_id>/', spa_api.platform_service_offer_detail_api, name='api-platform-service-offer-detail'),
+    path('platform/tenants/<int:tenant_id>/services/offers/<int:offer_id>/availability/', spa_api.platform_service_offer_availability_api, name='api-platform-service-offer-availability'),
     path('platform/tenants/<int:tenant_id>/services/<int:service_id>/', spa_api.platform_service_detail_api, name='api-platform-service-detail'),
     path('platform/tenants/<int:tenant_id>/services/<int:service_id>/availability/', spa_api.platform_service_availability_api, name='api-platform-service-availability'),
     path('platform/tenants/<int:tenant_id>/toggle/', spa_api.platform_tenant_toggle_api, name='api-platform-tenant-toggle'),

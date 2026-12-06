@@ -247,6 +247,10 @@ class IntentService:
 
         # Offer questions stay in scope even when they mention booking or a service.
         if cls.is_discount_enquiry(msg):
+            from apps.services.offers import find_matching_offer
+            offer = find_matching_offer(msg)
+            if offer is not None:
+                return IntentType.DISCOUNT_ENQUIRY, offer
             faq = cls.find_matching_offer_faq(msg)
             return IntentType.DISCOUNT_ENQUIRY, faq
 

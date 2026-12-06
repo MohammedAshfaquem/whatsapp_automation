@@ -47,7 +47,7 @@ from apps.chatbot.models import (
     ChannelChoice, MessageDirection, SenderType, ProcessingStatus
 )
 from apps.bookings.models import Booking, BookingStatus
-from apps.services.models import Service, PriceType
+from apps.services.models import Service, PriceType, ServiceOffer, ServiceOfferPlan
 from apps.dashboard.forms import ServiceForm
 from apps.business.models import BusinessProfile
 from apps.knowledge_base.models import FAQ, KnowledgeDocument, DocumentCategory
@@ -1549,8 +1549,8 @@ def bookings_list_api(request):
             'customer_phone': b.customer.phone_number if b.customer else '',
             'service_name': b.service.name if b.service else 'General Booking',
             'preferred_date': b.preferred_date.isoformat() if b.preferred_date else None,
-            'preferred_time': b.preferred_time or '',
-            'address': b.address or '',
+            'preferred_time': b.preferred_time_slot or '',
+            'address': b.service_address or '',
             'status': b.status,
             'status_display': b.get_status_display(),
             'created_at': b.created_at.isoformat(),
@@ -1798,6 +1798,252 @@ def platform_service_availability_api(request, tenant_id, service_id):
     if tenant is None:
         return JsonResponse({'error': 'Active client workspace not found.'}, status=404)
     return _toggle_service_availability(request, tenant, service_id)
+
+
+def _serialize_offer_plan(plan):
+    return {
+        'id': plan.id,
+        'name': plan.name,
+        'price_amount': str(plan.price_amount) if plan.price_amount is not None else None,
+        'original_price': str(plan.original_price) if plan.original_price is not None else None,
+        'currency': plan.currency,
+        'formatted_price': plan.formatted_price,
+        'formatted_original_price': plan.formatted_original_price,
+        'description': plan.description or '',
+        'sort_order': plan.sort_order,
+        'is_active': plan.is_active,
+    }
+
+
+def _serialize_offer(offer):
+    plans = [_serialize_offer_plan(p) for p in offer.plans.all().order_by('sort_order', 'id')]
+    return {
+        'id': offer.id,
+        'service_id': offer.service_id,
+        'service_name': offer.service.name if offer.service else None,
+        'title': offer.title,
+        'slug': offer.slug,
+        'description': offer.description or '',
+        'is_active': offer.is_active,
+        'plans': plans,
+        'created_at': offer.created_at.isoformat() if offer.created_at else None,
+        'updated_at': offer.updated_at.isoformat() if offer.updated_at else None,
+    }
+
+
+def _parse_decimal_or_none(value, field_name):
+    if value is None or value == '':
+        return None
+    try:
+        dec = Decimal(str(value))
+    except Exception:
+        raise ValidationError({field_name: f'{field_name} must be a valid number.'})
+    if dec < 0:
+        raise ValidationError({field_name: f'{field_name} cannot be negative.'})
+    return dec
+
+
+def _sync_offer_plans(offer, plans_payload):
+    if plans_payload is None:
+        return
+    if not isinstance(plans_payload, list):
+        raise ValidationError({'plans': 'plans must be a list.'})
+    seen_names = set()
+    offer.plans.all().delete()
+    for idx, item in enumerate(plans_payload):
+        if not isinstance(item, dict):
+            raise ValidationError({'plans': 'Each plan must be an object.'})
+        plan_name = str(item.get('name') or '').strip()
+        if not plan_name:
+            raise ValidationError({'plans': 'Each plan requires a name.'})
+        key = plan_name.lower()
+        if key in seen_names:
+            raise ValidationError({'plans': f'Duplicate plan name "{plan_name}".'})
+        seen_names.add(key)
+        price_amount = _parse_decimal_or_none(item.get('price_amount'), 'price_amount')
+        original_price = _parse_decimal_or_none(item.get('original_price'), 'original_price')
+        ServiceOfferPlan.objects.create(
+            offer=offer,
+            name=plan_name,
+            price_amount=price_amount,
+            original_price=original_price,
+            currency=(str(item.get('currency') or 'INR').strip().upper() or 'INR')[:10],
+            description=str(item.get('description') or '').strip(),
+            sort_order=int(item.get('sort_order') if item.get('sort_order') is not None else idx),
+            is_active=bool(item.get('is_active', True)),
+        )
+
+
+def _offer_catalog(request, tenant):
+    if request.method == 'GET':
+        qs = ServiceOffer.objects.filter(tenant=tenant).select_related('service').prefetch_related('plans').order_by('id')
+        active_count = qs.filter(is_active=True).count()
+        if request.GET.get('include_inactive') != '1':
+            qs = qs.filter(is_active=True)
+        offers = [_serialize_offer(o) for o in qs]
+        return JsonResponse({
+            'offers': offers,
+            'results': offers,
+            'count': len(offers),
+            'active_count': active_count,
+        })
+
+    data = _parse_body(request)
+    if not isinstance(data, dict):
+        return JsonResponse({'error': 'Expected an offer object.'}, status=400)
+    title = str(data.get('title') or '').strip()
+    if not title:
+        return _service_validation_error({'title': ['Offer title is required.']})
+
+    service = None
+    service_id = data.get('service_id')
+    if service_id not in (None, ''):
+        service = Service.objects.filter(pk=service_id, tenant=tenant).first()
+        if service is None:
+            return _service_validation_error({'service_id': ['Selected service was not found in this workspace.']})
+
+    try:
+        with transaction.atomic():
+            offer = ServiceOffer(
+                tenant=tenant,
+                service=service,
+                title=title,
+                description=str(data.get('description') or '').strip(),
+                is_active=bool(data.get('is_active', False)),
+            )
+            offer.save()
+            _sync_offer_plans(offer, data.get('plans'))
+    except ValidationError as exc:
+        return _service_validation_error(exc.message_dict if hasattr(exc, 'message_dict') else {'error': [str(exc)]})
+    except IntegrityError:
+        return _service_validation_error({'title': ['An offer with this title already exists.']})
+    offer = ServiceOffer.objects.select_related('service').prefetch_related('plans').get(pk=offer.pk)
+    return JsonResponse({'status': 'created', 'offer': _serialize_offer(offer)}, status=201)
+
+
+def _offer_detail(request, tenant, offer_id):
+    offer = ServiceOffer.objects.select_related('service').prefetch_related('plans').filter(pk=offer_id, tenant=tenant).first()
+    if offer is None:
+        return JsonResponse({'error': 'Offer not found.'}, status=404)
+
+    if request.method == 'GET':
+        return JsonResponse({'offer': _serialize_offer(offer)})
+
+    if request.method == 'DELETE':
+        offer.delete()
+        return JsonResponse({'status': 'deleted', 'id': offer_id})
+
+    data = _parse_body(request)
+    if not isinstance(data, dict):
+        return JsonResponse({'error': 'Expected an offer object.'}, status=400)
+
+    if 'title' in data:
+        title = str(data.get('title') or '').strip()
+        if not title:
+            return _service_validation_error({'title': ['Offer title is required.']})
+        offer.title = title
+        offer.slug = ''
+    if 'description' in data:
+        offer.description = str(data.get('description') or '').strip()
+    if 'is_active' in data:
+        offer.is_active = bool(data.get('is_active'))
+    if 'service_id' in data:
+        sid = data.get('service_id')
+        if sid in (None, ''):
+            offer.service = None
+        else:
+            svc = Service.objects.filter(pk=sid, tenant=tenant).first()
+            if svc is None:
+                return _service_validation_error({'service_id': ['Selected service was not found in this workspace.']})
+            offer.service = svc
+
+    try:
+        with transaction.atomic():
+            offer.save()
+            if 'plans' in data:
+                _sync_offer_plans(offer, data.get('plans'))
+    except ValidationError as exc:
+        return _service_validation_error(exc.message_dict if hasattr(exc, 'message_dict') else {'error': [str(exc)]})
+    except IntegrityError:
+        return _service_validation_error({'title': ['An offer with this title already exists.']})
+    offer = ServiceOffer.objects.select_related('service').prefetch_related('plans').get(pk=offer.pk)
+    return JsonResponse({'status': 'updated', 'offer': _serialize_offer(offer)})
+
+
+def _toggle_offer_availability(request, tenant, offer_id):
+    data = _parse_body(request)
+    is_active = data.get('is_active') if isinstance(data, dict) else None
+    if not isinstance(is_active, bool):
+        return JsonResponse({'error': 'is_active must be true or false.'}, status=400)
+    offer = ServiceOffer.objects.select_for_update().filter(pk=offer_id, tenant=tenant).first()
+    if offer is None:
+        return JsonResponse({'error': 'Offer not found.'}, status=404)
+    if offer.is_active != is_active:
+        offer.is_active = is_active
+        offer.save(update_fields=['is_active', 'updated_at'])
+    return JsonResponse({'id': offer.id, 'is_active': offer.is_active})
+
+
+@api_login_required
+@require_http_methods(['GET', 'POST'])
+def service_offers_api(request):
+    """List or create service offers for the current workspace."""
+    tenant = getattr(request, 'tenant', None)
+    action = 'view' if request.method == 'GET' else 'create'
+    allowed, reason = can_perform_action(request.user, tenant, 'services', action)
+    if not allowed:
+        return JsonResponse({'error': 'Permission Denied', 'reason': reason}, status=403)
+    return _offer_catalog(request, tenant)
+
+
+@api_login_required
+@require_http_methods(['GET', 'PATCH', 'PUT', 'DELETE'])
+def service_offer_detail_api(request, offer_id):
+    tenant = getattr(request, 'tenant', None)
+    action = 'view' if request.method == 'GET' else 'edit'
+    allowed, reason = can_perform_action(request.user, tenant, 'services', action)
+    if not allowed:
+        return JsonResponse({'error': 'Permission Denied', 'reason': reason}, status=403)
+    return _offer_detail(request, tenant, offer_id)
+
+
+@api_login_required
+@require_http_methods(['PATCH'])
+@transaction.atomic
+def service_offer_availability_api(request, offer_id):
+    tenant = getattr(request, 'tenant', None)
+    allowed, reason = can_perform_action(request.user, tenant, 'services', 'edit')
+    if not allowed:
+        return JsonResponse({'error': 'Permission Denied', 'reason': reason}, status=403)
+    return _toggle_offer_availability(request, tenant, offer_id)
+
+
+@require_platform_area('services')
+@require_http_methods(['GET', 'POST'])
+def platform_service_offers_api(request, tenant_id):
+    tenant = Tenant.objects.filter(pk=tenant_id, is_active=True).first()
+    if tenant is None:
+        return JsonResponse({'error': 'Active client workspace not found.'}, status=404)
+    return _offer_catalog(request, tenant)
+
+
+@require_platform_area('services')
+@require_http_methods(['GET', 'PATCH', 'PUT', 'DELETE'])
+def platform_service_offer_detail_api(request, tenant_id, offer_id):
+    tenant = Tenant.objects.filter(pk=tenant_id, is_active=True).first()
+    if tenant is None:
+        return JsonResponse({'error': 'Active client workspace not found.'}, status=404)
+    return _offer_detail(request, tenant, offer_id)
+
+
+@require_platform_area('services')
+@require_http_methods(['PATCH', 'POST'])
+@transaction.atomic
+def platform_service_offer_availability_api(request, tenant_id, offer_id):
+    tenant = Tenant.objects.filter(pk=tenant_id, is_active=True).first()
+    if tenant is None:
+        return JsonResponse({'error': 'Active client workspace not found.'}, status=404)
+    return _toggle_offer_availability(request, tenant, offer_id)
 
 
 # =====================================================================

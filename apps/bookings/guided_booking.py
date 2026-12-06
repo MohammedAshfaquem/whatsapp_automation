@@ -38,7 +38,7 @@ class BookingService:
                     return f"May I have your name to arrange the {prod_name} demo?"
                 return say('name', lang)
             if session.step == BookingStep.SERVICE:
-                return "Which IT agency service or product would you like to explore (e.g. Website Development, Mobile App, TABLO, or WhatsApp CRM)?"
+                return "Which service would you like to explore (e.g. Website Development, Mobile App Development, UI/UX Designing, Software Development, Ecommerce, or Website Revamp)?"
             if session.step == BookingStep.AC_DETAILS:
                 if prod_name:
                     if 'tablo' in prod_name.lower():

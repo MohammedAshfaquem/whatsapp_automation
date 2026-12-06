@@ -11,7 +11,7 @@ from apps.business.models import (
     PricingStatus, FeatureAvailability
 )
 from apps.knowledge_base.models import FAQ, KnowledgeDocument
-from apps.services.models import PriceType, Service
+from apps.services.models import PriceType, Service, ServiceOffer, ServiceOfferPlan
 
 
 CATALOG = {
@@ -34,7 +34,7 @@ class Command(BaseCommand):
         BusinessProfile.objects.exclude(shop_name='Neoriz Solutions').update(is_active=False)
         profile = BusinessProfile.objects.filter(shop_name='Neoriz Solutions').first()
         if not profile:
-            BusinessProfile.objects.create(
+            profile = BusinessProfile.objects.create(
                 shop_name='Neoriz Solutions',
                 contact_phone='+917736361739',
                 address='Kochi / Infopark, Kerala, India',
@@ -259,5 +259,35 @@ class Command(BaseCommand):
             if old_domain.search(item.title + ' ' + item.content):
                 item.is_active = False
                 item.save(update_fields=['is_active'])
-        self.stdout.write('Neoriz Solutions profile, 6 IT agency services, and 2 verified products configured.')
+
+        # Configure Website Offer (offline by default: is_active=False) with Basic, Business, Premium plans.
+        website_service = Service.objects.filter(name='Website Development', tenant=profile.tenant).first() or Service.objects.filter(name='Website Development').first()
+        website_offer, _ = ServiceOffer.objects.get_or_create(
+            tenant=profile.tenant,
+            title='Website Offer',
+            defaults={
+                'service': website_service,
+                'description': 'Promotional website development plans for businesses. Currently offline.',
+                'is_active': False,
+            },
+        )
+        offer_plans = [
+            ('Basic', 3499, 'Starter responsive business website with contact and WhatsApp integration.', 1),
+            ('Business', 6499, 'Multi-page business website with SEO structure, fast loading, and lead capture.', 2),
+            ('Premium', 9999, 'Custom business website with advanced UI/UX, integrations, and priority support.', 3),
+        ]
+        for plan_name, price, desc, order in offer_plans:
+            ServiceOfferPlan.objects.get_or_create(
+                offer=website_offer,
+                name=plan_name,
+                defaults={
+                    'price_amount': price,
+                    'currency': 'INR',
+                    'description': desc,
+                    'sort_order': order,
+                    'is_active': True,
+                },
+            )
+
+        self.stdout.write('Neoriz Solutions profile, 6 IT agency services, 2 verified products, and Website Offer plans configured.')
 

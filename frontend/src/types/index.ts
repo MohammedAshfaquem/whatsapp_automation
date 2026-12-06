@@ -300,6 +300,32 @@ export interface Service {
   is_active: boolean;
 }
 
+export interface ServiceOfferPlan {
+  id?: number;
+  name: string;
+  price_amount?: string | null;
+  original_price?: string | null;
+  currency: string;
+  formatted_price?: string;
+  formatted_original_price?: string;
+  description: string;
+  sort_order?: number;
+  is_active: boolean;
+}
+
+export interface ServiceOffer {
+  id: number;
+  service_id?: number | null;
+  service_name?: string | null;
+  title: string;
+  slug: string;
+  description: string;
+  is_active: boolean;
+  plans: ServiceOfferPlan[];
+  created_at?: string | null;
+  updated_at?: string | null;
+}
+
 export interface FAQ {
   id: number;
   category: string;

@@ -1,22 +1,22 @@
 """Customer-facing IT consultation and product sales language in supported languages."""
 TEXT = {
     'identity': (
-        "I'm the automated assistant for {shop}. I can help with our digital agency services, TABLO restaurant software, and WhatsApp Automation + CRM, or arrange a demo and consultation with our team.",
-        "{shop}-inte automated assistant aanu. Agency services, TABLO restaurant software, WhatsApp Automation + CRM ennivayil sahayikkam, allengil team-umayi demo/consultation arrange cheyyam.",
-        "{shop}-ന്റെ ഓട്ടോമേറ്റഡ് അസിസ്റ്റന്റാണ്. ഐടി സേവനങ്ങൾ, TABLO റസ്റ്റോറന്റ് സോഫ്റ്റ്‌വെയർ, WhatsApp Automation + CRM എന്നിവയിൽ സഹായിക്കാം, അല്ലെങ്കിൽ ടീമുമായി ബന്ധിപ്പിക്കാം.",
-        "मैं {shop} का ऑटोमेटेड असिस्टेंट हूँ। मैं हमारी IT सेवाओं, TABLO रेस्टोरेंट सॉफ्टवेयर और WhatsApp CRM में मदद कर सकता हूँ या टीम से जोड़ सकता हूँ।"
+        "I'm the automated assistant for {shop}. I can help you explore our IT & digital services, check pricing or active offers, and schedule a consultation with our team.",
+        "{shop}-inte automated assistant aanu. Njangalude IT services, pricing, offers ennivayil sahayikkam, allengil team-umayi consultation arrange cheyyam.",
+        "{shop}-ന്റെ ഓട്ടോമേറ്റഡ് അസിസ്റ്റന്റാണ്. ഞങ്ങളുടെ ഐടി സേവനങ്ങൾ, നിരക്കുകൾ, ഓഫറുകൾ എന്നിവ അറിയാനും ടീമുമായി കൺസൾട്ടേഷൻ ബുക്ക് ചെയ്യാനും സഹായിക്കാം.",
+        "मैं {shop} का ऑटोमेटेड असिस्टेंट हूँ। मैं हमारी IT सेवाओं, कीमतों और ऑफर्स की जानकारी दे सकता हूँ या हमारी टीम के साथ परामर्श शेड्यूल कर सकता हूँ।"
     ),
     'bot_identity': (
-        "Yes, I am the automated assistant for {shop}. I can help you explore our services and products, answer questions, or connect you directly with our human team.",
-        "Athe, njan {shop}-inte automated assistant aanu. Njangalude IT services, products ennivayil sahayikkam, allengil team-umayi connect cheyyam.",
-        "അതെ, ഞാൻ {shop}-ന്റെ ഓട്ടോമേറ്റഡ് അസിസ്റ്റന്റാണ്. ഞങ്ങളുടെ സേവനങ്ങളും ഉൽപ്പന്നങ്ങളും പരിചയപ്പെടാൻ സഹായിക്കാം, അല്ലെങ്കിൽ ടീമുമായി നേരിട്ട് ബന്ധിപ്പിക്കാം.",
-        "हाँ, मैं {shop} का ऑटोमेटेड असिस्टेंट हूँ। मैं सेवाओं और उत्पादों की जानकारी दे सकता हूँ या सीधे हमारी टीम से जोड़ सकता हूँ।"
+        "Yes, I am the automated assistant for {shop}. I can help you explore our IT & digital services, check pricing or offers, or connect you directly with our human team.",
+        "Athe, njan {shop}-inte automated assistant aanu. Njangalude IT services, pricing ennivayil sahayikkam, allengil team-umayi connect cheyyam.",
+        "അതെ, ഞാൻ {shop}-ന്റെ ഓട്ടോമേറ്റഡ് അസിസ്റ്റന്റാണ്. ഞങ്ങളുടെ ഐടി സേവനങ്ങളെക്കുറിച്ച് അറിയാനും ടീമുമായി നേരിട്ട് ബന്ധിപ്പിക്കാനും സഹായിക്കാം.",
+        "हाँ, मैं {shop} का ऑटोमेटेड असिस्टेंट हूँ। मैं हमारी IT सेवाओं और कीमतों की जानकारी दे सकता हूँ या सीधे हमारी टीम से जोड़ सकता हूँ।"
     ),
     'greeting': (
-        'How can we help with your IT project, TABLO, or WhatsApp Automation today?',
-        'Ningalude IT project, TABLO, allengil WhatsApp Automation karyangalil engane sahayikkam?',
-        'നിങ്ങളുടെ ഐടി പ്രോജക്ട്, TABLO അല്ലെങ്കിൽ WhatsApp Automation എന്നിവയിൽ എങ്ങനെ സഹായിക്കാം?',
-        'आज आपके IT प्रोजेक्ट, TABLO या WhatsApp Automation में कैसे मदद कर सकते हैं?'
+        'Welcome! How can we help with your IT project — Website, Mobile App, UI/UX Design, Ecommerce, or Custom Software — today?',
+        'Swagatham! Ningalude IT project — Website, Mobile App, UI/UX Design, Ecommerce, allengil Custom Software — karyangalil engane sahayikkam?',
+        'സ്വാഗതം! നിങ്ങളുടെ ഐടി പ്രോജക്ട് — വെബ്സൈറ്റ്, മൊബൈൽ ആപ്പ്, UI/UX ഡിസൈൻ, ഇ-കൊമേഴ്സ്, അല്ലെങ്കിൽ കസ്റ്റം സോഫ്റ്റ്‌വെയർ — എങ്ങനെ സഹായിക്കാം?',
+        'स्वागत है! हम आपके IT प्रोजेक्ट — वेबसाइट, मोबाइल ऐप, UI/UX डिज़ाइन, ई-कॉमर्स या कस्टम सॉफ्टवेयर — में कैसे मदद कर सकते हैं?'
     ),
     'details': (
         'What would you like to build or explore? Briefly describe your requirements.',
@@ -79,10 +79,10 @@ TEXT = {
         'क्या आप परामर्श या डेमो का अनुरोध करना चाहेंगे?'
     ),
     'book': (
-        'Request Consultation / Demo',
-        'Consultation / Demo',
-        'കൺസൾട്ടേഷൻ / ഡെമോ',
-        'परामर्श / डेमो अनुरोध'
+        'Request Consultation',
+        'Consultation',
+        'കൺസൾട്ടേഷൻ',
+        'परामर्श अनुरोध'
     ),
     'ac_issue': (
         'Please describe the service, product, or requirement you need help with.',
