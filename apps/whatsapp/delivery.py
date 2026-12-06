@@ -107,8 +107,17 @@ def dispatch(delivery_id):
             elif payload.get('flow'):
                 ok, provider_id = WhatsAppClient.send_flow_message(record.recipient_phone, payload['text'], tenant=tenant, **payload['flow'])
             elif payload.get('options'):
+                opts = payload['options']
+                if any(str(o.get('id', '')).startswith('set_lang_') for o in opts):
+                    btn_label = 'Select Language'
+                elif any(str(o.get('id', '')).startswith('service_') for o in opts):
+                    btn_label = 'View Services'
+                elif any(str(o.get('id', '')).startswith('product_') for o in opts):
+                    btn_label = 'View Products'
+                else:
+                    btn_label = 'Select an Option'
                 ok, provider_id = WhatsAppClient.send_interactive_options(recipient_phone=record.recipient_phone,
-                    body_text=payload['text'], options=payload['options'], tenant=tenant)
+                    body_text=payload['text'], options=opts, button_label=btn_label, tenant=tenant)
             else:
                 ok, provider_id = WhatsAppClient.send_text_message(recipient_phone=record.recipient_phone,
                     message_text=payload['text'], tenant=tenant)

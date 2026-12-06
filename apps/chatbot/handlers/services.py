@@ -209,32 +209,39 @@ def existing_customer_menu(conversation):
     return ChatReply("Welcome back! How can our team assist you today?", options=options)
 
 
-def language_menu(conversation):
+def language_menu(conversation, customer_type: str = 'new'):
+    prefix = 'existing' if customer_type == 'existing' else 'new'
     options = [
-        {"id": "set_lang_en", "title": "English", "description": "Continue in English"},
-        {"id": "set_lang_ml", "title": "Malayalam (മലയാളം)", "description": "മലയാളത്തിൽ തുടരുക"},
-        {"id": "set_lang_manglish", "title": "Manglish", "description": "Malayalam in English script"},
-        {"id": "set_lang_hi", "title": "Hindi (हिन्दी)", "description": "हिन्दी में जारी रखें"},
+        {"id": f"set_lang_{prefix}_en", "title": "English", "description": "Continue in English"},
+        {"id": f"set_lang_{prefix}_ml", "title": "Malayalam (മലയാളം)", "description": "മലയാളത്തിൽ തുടരുക"},
+        {"id": f"set_lang_{prefix}_manglish", "title": "Manglish", "description": "Malayalam in English script"},
+        {"id": f"set_lang_{prefix}_hi", "title": "Hindi (हिन्दी)", "description": "हिन्दी में जारी रखें"},
     ]
     return ChatReply("Please choose your preferred language:", options=options)
 
 
-def set_language_reply(conversation):
-    from apps.business.models import BusinessProfile
+def set_language_reply(conversation, customer_type: str = ''):
     lang = conversation.customer.preferred_language
-    profile = BusinessProfile.get_active(tenant=getattr(conversation, 'tenant', None))
-    company = profile.shop_name if profile else 'Neoriz Solutions'
     confirmations = {
         'en': 'Language set to English.',
         'ml': 'ഭാഷ മലയാളത്തിലേക്ക് മാറ്റി.',
         'manglish': 'Language Manglish-ilekku maatti.',
         'hi': 'भाषा हिन्दी में सेट हो गई है।',
     }
-    msg = f"{confirmations.get(lang, confirmations['en'])}\n\n*{company}*\n{say('greeting', lang)}"
+    conf = confirmations.get(lang, confirmations['en'])
+    if customer_type == 'existing':
+        reply = existing_customer_menu(conversation)
+        return ChatReply(f"{conf}\n\n{reply.text}", options=reply.options)
+    if customer_type == 'new':
+        reply = new_customer_menu(conversation)
+        return ChatReply(f"{conf}\n\n{reply.text}", options=reply.options)
+    from apps.business.models import BusinessProfile
+    profile = BusinessProfile.get_active(tenant=getattr(conversation, 'tenant', None))
+    company = profile.shop_name if profile else 'Neoriz Solutions'
+    msg = f"{conf}\n\n*{company}*\n{say('greeting', lang)}"
     options = [
         {"id": "customer_type_new", "title": "New Customer"},
         {"id": "customer_type_existing", "title": "Existing Client"},
-        {"id": "change_language", "title": "Language"},
     ]
     return ChatReply(msg, options=options)
 

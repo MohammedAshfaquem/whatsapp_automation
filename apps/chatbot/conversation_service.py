@@ -560,14 +560,19 @@ class ConversationService:
                 if interpreted:
                     return interpreted
             return ChatReply(reply_text, booking_id=booking_id)
-        if message.lower() in ('change_language', 'language', 'change language', 'select language'):
+        lower_msg = message.lower()
+        if lower_msg in ('change_language', 'language', 'change language', 'select language'):
             return services.language_menu(conversation)
-        if message.lower() in ('set_lang_en', 'set_lang_ml', 'set_lang_manglish', 'set_lang_hi'):
+        if lower_msg in ('customer_type_new', 'new customer'):
+            return services.language_menu(conversation, customer_type='new')
+        if lower_msg in ('customer_type_existing', 'existing client', 'existing customer'):
+            return services.language_menu(conversation, customer_type='existing')
+        if lower_msg.startswith('set_lang_new_'):
+            return services.set_language_reply(conversation, customer_type='new')
+        if lower_msg.startswith('set_lang_existing_'):
+            return services.set_language_reply(conversation, customer_type='existing')
+        if lower_msg in ('set_lang_en', 'set_lang_ml', 'set_lang_manglish', 'set_lang_hi'):
             return services.set_language_reply(conversation)
-        if message.lower() in ('customer_type_new', 'new customer'):
-            return services.new_customer_menu(conversation)
-        if message.lower() in ('customer_type_existing', 'existing client', 'existing customer'):
-            return services.existing_customer_menu(conversation)
         if message.lower() in ('view_offers', 'current offers'):
             return services.show_all_offers(conversation)
         if message.lower() == 'support_technical':
@@ -682,7 +687,6 @@ class ConversationService:
                     options = [
                         {'id': 'customer_type_new', 'title': 'New Customer'},
                         {'id': 'customer_type_existing', 'title': 'Existing Client'},
-                        {'id': 'change_language', 'title': 'Language'},
                     ]
                 else:
                     options = [choice('view_services', 'view', language), choice('book', 'book', language), choice('talk to agent', 'human', language)]
