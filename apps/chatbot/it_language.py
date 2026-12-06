@@ -13,10 +13,10 @@ TEXT = {
         "हाँ, मैं {shop} का ऑटोमेटेड असिस्टेंट हूँ। मैं हमारी IT सेवाओं और कीमतों की जानकारी दे सकता हूँ या सीधे हमारी टीम से जोड़ सकता हूँ।"
     ),
     'greeting': (
-        'Welcome! 👋Glad to connect with you on your IT project. Are you a new customer or an existing client?',
-        'Swagatham! Ningalude IT project-il sahayikkan santhosham. Ningal puthiya customer aano, existing client aano?',
-        'സ്വാഗതം! നിങ്ങളുടെ ഐടി പ്രോജക്റ്റിൽ സഹായിക്കാൻ സന്തോഷം. നിങ്ങൾ പുതിയ കസ്റ്റമർ ആണോ, നിലവിലുള്ള ക്ലയന്റ് ആണോ?',
-        'स्वागत है! आपके IT प्रोजेक्ट में मदद करके खुशी होगी। क्या आप नए ग्राहक हैं या मौजूदा क्लाइंट?'
+        'Welcome! 👋 Glad to help with your IT project. Are you a new customer or an existing client?',
+        'Swagatham! 👋 Ningalude IT project-il sahayikkan santhosham. Ningal puthiya customer aano, existing client aano?',
+        'സ്വാഗതം! 👋 നിങ്ങളുടെ ഐടി പ്രോജക്റ്റിൽ സഹായിക്കാൻ സന്തോഷം. നിങ്ങൾ പുതിയ കസ്റ്റമർ ആണോ, നിലവിലുള്ള ക്ലയന്റ് ആണോ?',
+        'स्वागत है! 👋 आपके IT प्रोजेक्ट में मदद करके खुशी होगी। क्या आप नए ग्राहक हैं या मौजूदा क्लाइंट?'
     ),
     'details': (
         'What would you like to build or explore? Briefly describe your requirements.',
