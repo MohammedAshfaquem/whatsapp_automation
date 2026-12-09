@@ -1,5 +1,7 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { useInboxLiveSync } from '../hooks/useInboxLiveSync';
+import { LoadingState } from '../components/LoadingState';
+import { useVisibleAutoSync } from '../hooks/useVisibleAutoSync';
 import { Conversation, MessageItem } from '../types';
 import { fetchApi } from '../api/client';
 import { enablePush, disablePush, pushEnabled } from '../pwa';
@@ -42,6 +44,8 @@ export const InboxPage: React.FC<InboxPageProps> = ({ onNavigate }) => {
   },[tenant?.id,user?.id]);
   const priorTenant=useRef(tenant?.id);
   const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [loadingConversations, setLoadingConversations] = useState(true);
+  const [conversationLoadError, setConversationLoadError] = useState(false);
   const [selectedConv, setSelectedConv] = useState<Conversation | null>(null);
   const [messages, setMessages] = useState<MessageItem[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
@@ -145,6 +149,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({ onNavigate }) => {
   // Load conversations
   const loadConversations = async (quiet = false, preferredId?: number) => {
     const requestId = ++listRequestRef.current;
+    if (!quiet) setLoadingConversations(true);
     try {
       const params = new URLSearchParams();
       if (searchQuery) params.append('q', searchQuery);
@@ -153,6 +158,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({ onNavigate }) => {
       if (!mountedRef.current || requestId !== listRequestRef.current) return;
       const list = data.conversations || [];
       setConversations(list);
+      setConversationLoadError(false);
 
       // Check query param or preferredId for initial conversation selection
       const urlParams = new URLSearchParams(window.location.search);
@@ -178,7 +184,10 @@ export const InboxPage: React.FC<InboxPageProps> = ({ onNavigate }) => {
         }
       }
     } catch (err) {
+      if (!quiet && mountedRef.current && requestId === listRequestRef.current) setConversationLoadError(true);
       if (!quiet) console.error(err);
+    } finally {
+      if (mountedRef.current && requestId === listRequestRef.current) setLoadingConversations(false);
     }
   };
 
@@ -533,7 +542,11 @@ export const InboxPage: React.FC<InboxPageProps> = ({ onNavigate }) => {
 
         {/* Conversation List */}
         <div style={{flex:1,overflowY:'auto'}}>
-          {!conversations.length?<div className="wa-empty-small">No conversations found.</div>:conversations.map(c=>(
+          {loadingConversations && !conversations.length ? (
+            <LoadingState label="Loading conversations…" />
+          ) : !conversations.length ? (
+            <div className="wa-empty-small">{conversationLoadError ? 'Could not load conversations.' : 'No conversations found.'}</div>
+          ) : conversations.map(c => (
             <div key={c.id} role="button" tabIndex={0} aria-pressed={selectedConv?.id===c.id}
               onKeyDown={e=>{if(e.key==='Enter'||e.key===' ')handleSelectConversation(c);}}
               onClick={()=>handleSelectConversation(c)} className={`wa-chat-row ${selectedConv?.id===c.id?'active':''}`}>

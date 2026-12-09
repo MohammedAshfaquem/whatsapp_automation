@@ -131,6 +131,41 @@ def test_platform_catalog_uses_selected_client(client, spa_setup):
     assert client.get(other_url).status_code == 404
 
 
+def test_super_admin_can_inspect_workspace_before_whatsapp_setup(client, spa_setup):
+    target = spa_setup['tenant_active']
+    other = spa_setup['tenant_pending']
+    target.requires_meta_setup = True
+    target.save(update_fields=['requires_meta_setup'])
+    local_contact = Customer.objects.create(tenant=target, name='Local contact', phone_number='+919800022221')
+    foreign_contact = Customer.objects.create(tenant=other, name='Foreign contact', phone_number='+919800022222')
+    contacts_url = reverse('api-crm-contacts')
+    directory_url = '/api/platform/tenants/'
+    inspect_url = reverse('api-platform-inspect', args=[target.pk])
+
+    login = client.post('/login/', {'username': spa_setup['superadmin'].username, 'password': 'SuperPass123!'})
+    assert login.url == '/app/platform/dashboard'
+    directory = client.get(directory_url)
+    assert {item['id'] for item in directory.json()['tenants']} == {target.pk, other.pk}
+    for tenant in (target, other):
+        details = client.get(f'{directory_url}{tenant.pk}/details/')
+        assert details.json()['tenant']['id'] == tenant.pk
+    assert client.get(contacts_url).status_code == 403
+    assert client.post(inspect_url).status_code == 200
+    assert client.get('/app/dashboard').status_code == 200
+    contacts = client.get(contacts_url)
+    assert contacts.status_code == 200
+    assert local_contact.name in contacts.content.decode()
+    assert client.get(reverse('api-crm-contact-detail', args=[foreign_contact.pk])).status_code == 404
+    assert client.post(contacts_url).json()['code'] == 'META_SETUP_REQUIRED'
+    assert client.post(reverse('api-platform-exit-inspect')).status_code == 200
+    assert client.get(contacts_url).status_code == 403
+
+    client.force_login(spa_setup['owner_active'])
+    assert client.get(directory_url).status_code == 403
+    assert client.post(inspect_url).status_code == 403
+    assert client.get(contacts_url).json()['code'] == 'META_SETUP_REQUIRED'
+
+
 def test_service_catalog_validates_prices(client, spa_setup):
     client.force_login(spa_setup['owner_active'])
     url = reverse('api-services')

@@ -229,8 +229,8 @@ def registration_check_email_view(request):
 @require_http_methods(['GET', 'HEAD', 'POST'])
 def activate_account_view(request, token):
     """
-    Single-use, expiring activation link for pre-provisioned & email-verified identities
-    to establish their own password. Never marks an unverified email as verified.
+    Single-use, expiring activation link for pre-provisioned identities to set a
+    password. Onboarding requires verified email or approved manual owner setup.
     """
     activation_token = AccountActivationToken.lookup_by_raw(token)
 
@@ -243,7 +243,10 @@ def activate_account_view(request, token):
 
     user = activation_token.user
     onboarding = ClientOnboarding.objects.filter(owner_user=user).first()
-    if onboarding and (not onboarding.email_verified or onboarding.approval_status != OnboardingApprovalStatus.APPROVED):
+    if onboarding and (
+        onboarding.approval_status != OnboardingApprovalStatus.APPROVED
+        or not (onboarding.email_verified or onboarding.allows_manual_owner_setup)
+    ):
         resp = render(request, 'tenants/activate_error.html', {
             'error': 'Owner email verification and platform approval must be completed before setting a password.'
         }, status=403)
@@ -298,7 +301,9 @@ def activate_account_view(request, token):
                 if locked_onb:
                     locked_onb.password_set = True
                     locked_onb.password_set_at = now
-                    if locked_onb.email_verified and locked_onb.approval_status == OnboardingApprovalStatus.APPROVED:
+                    if locked_onb.approval_status == OnboardingApprovalStatus.APPROVED and (
+                        locked_onb.email_verified or locked_onb.allows_manual_owner_setup
+                    ):
                         locked_onb.registration_status = OnboardingRegistrationStatus.ACTIVE
                     locked_onb.save(update_fields=['password_set', 'password_set_at', 'registration_status', 'updated_at'])
 

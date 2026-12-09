@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { LoadingState } from '../components/LoadingState';
 import { fetchApi } from '../api/client';
 import { BarChart2, MessageSquare, TrendingUp, CheckSquare, CalendarCheck, RefreshCw } from 'lucide-react';
 
@@ -65,6 +66,8 @@ export const ReportsPage: React.FC = () => {
   useEffect(() => {
     loadReports();
   }, []);
+
+  if (!data && loading) return <LoadingState label="Loading reports…" />;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem', maxWidth: '80rem', margin: '0 auto' }}>

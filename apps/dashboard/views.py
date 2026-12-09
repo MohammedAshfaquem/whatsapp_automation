@@ -78,8 +78,7 @@ def login_view(request):
             user = authenticate(request, username=auth_username, password=password)
             if user is not None:
                 auth_login(request, user)
-                name = user.first_name or user.username
-                messages.success(request, f"Welcome back, {name}!")
+                request.session['show_sign_in_notice'] = True
 
                 # Evaluate requested redirect url
                 next_url = request.GET.get('next')
@@ -121,7 +120,7 @@ def login_view(request):
 
                 return redirect(entry_destination(request,user,next_url,login=True))
             else:
-                messages.error(request, "Invalid username or password. Please try again.")
+                messages.error(request, "We couldn't sign you in. Check your username or email and password, then try again.")
     else:
         form = LoginForm()
 
@@ -132,7 +131,8 @@ def logout_view(request):
     """Logout authenticated user and clear session state."""
     auth_logout(request)
     request.session.flush()
-    messages.info(request, "You have been successfully logged out.")
+    messages.get_messages(request).used = True
+    messages.info(request, "You’ve signed out.", extra_tags='sign-out-toast')
     return redirect('login')
 
 @login_required(login_url='login')
@@ -458,8 +458,11 @@ def platform_tenant_create_view(request):
             counter += 1
         
         with transaction.atomic():
-            tenant = Tenant.objects.create(name=name, slug=slug, plan=plan)
             owner_user = User.objects.filter(username=owner_username).first()
+            if owner_user and getattr(getattr(owner_user, 'security_profile', None), 'admin_provisioned_client', False):
+                messages.error(request, 'Assign this client account from the client business creation page.')
+                return redirect('/app/platform/tenants/new')
+            tenant = Tenant.objects.create(name=name, slug=slug, plan=plan)
             if not owner_user:
                 owner_user = User.objects.create_user(
                     username=owner_username,

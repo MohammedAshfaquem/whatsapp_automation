@@ -2,7 +2,7 @@ import React from 'react';
 import {render,screen,fireEvent,waitFor} from '@testing-library/react';
 import {test,expect,vi,beforeEach} from 'vitest';
 import {SettingsPage} from '../src/pages/SettingsPage';
-import {PlatformTenantsPage} from '../src/pages/PlatformTenantsPage';
+import {PlatformTenantCreatePage} from '../src/pages/PlatformTenantCreatePage';
 import {fetchApi} from '../src/api/client';
 const reload=vi.hoisted(()=>vi.fn());
 vi.mock('../src/context/AuthContext',()=>({useAuth:()=>({tenant:{meta_setup_required:true,meta_setup_ready:false,whatsapp_number:'+919876543210'},membership:{is_owner:true},reloadBootstrap:reload})}));
@@ -15,14 +15,13 @@ test('starts new clients with credentials and refreshes bootstrap only after act
  fireEvent.click(screen.getByRole('button',{name:'Verify and Unlock'}));await waitFor(()=>expect(reload).toHaveBeenCalledTimes(1));
 });
 test('client provisioning requires a valid business WhatsApp number', async () => {
- render(<PlatformTenantsPage onNavigate={() => {}} />);
- fireEvent.click(await screen.findByRole('button', { name: /Provision Client Workspace/ }));
- const input = screen.getByLabelText('WhatsApp Number *');
+ render(<PlatformTenantCreatePage onNavigate={() => {}} />);
+ const input = screen.getByLabelText(/WhatsApp number/);
  expect(input).toBeRequired();
  expect(input).toHaveAttribute('pattern', '\\+[1-9][0-9]{7,14}');
  fireEvent.change(screen.getByPlaceholderText('e.g. Apex Dental Clinic'), { target: { value: 'Example' } });
  fireEvent.change(screen.getByPlaceholderText('owner@client.com'), { target: { value: 'owner@example.com' } });
- fireEvent.submit(screen.getByRole('button', { name: 'Create Client' }).closest('form')!);
+ fireEvent.submit(screen.getByRole('button', { name: 'Create client' }).closest('form')!);
  expect(screen.getByText(/valid business WhatsApp number/)).toBeInTheDocument();
  expect(api).not.toHaveBeenCalledWith('/api/platform/tenants/', expect.objectContaining({ method: 'POST' }));
 });
@@ -38,12 +37,11 @@ test('provisioning posts client workspace details with business WhatsApp number 
      }
    : ({ tenants: [] } as any)
  );
- render(<PlatformTenantsPage onNavigate={() => {}} />);
- fireEvent.click(await screen.findByRole('button', { name: 'Provision Client Workspace' }));
+ render(<PlatformTenantCreatePage onNavigate={() => {}} />);
  fireEvent.change(screen.getByPlaceholderText('e.g. Apex Dental Clinic'), { target: { value: 'Example' } });
- fireEvent.change(screen.getByLabelText('WhatsApp Number *'), { target: { value: '+919876543210' } });
+ fireEvent.change(screen.getByLabelText(/WhatsApp number/), { target: { value: '+919876543210' } });
  fireEvent.change(screen.getByPlaceholderText('owner@client.com'), { target: { value: 'owner@example.com' } });
- fireEvent.click(screen.getByRole('button', { name: 'Create Client' }));
+ fireEvent.click(screen.getByRole('button', { name: 'Create client' }));
  await waitFor(() =>
   expect(api).toHaveBeenCalledWith(
    '/api/platform/tenants/',

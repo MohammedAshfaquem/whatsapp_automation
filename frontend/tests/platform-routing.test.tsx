@@ -51,13 +51,22 @@ test('marks the current users page and keeps account access in the sidebar foote
   expect(users).toHaveAttribute('aria-current', 'page');
   expect(screen.getAllByRole('button', { current: 'page' })).toHaveLength(1);
   expect(screen.getByRole('button', { name: 'My Account' })).toBeInTheDocument();
-  expect(screen.getByRole('link', { name: 'Sign out' })).toHaveAttribute('href', '/logout/');
+  expect(within(screen.getByRole('complementary')).getByRole('link', { name: 'Sign out' })).toHaveAttribute('href', '/logout/');
 });
 test('setup-first client deep links cannot mount business pages',async()=>{
  state.tenant={id:1,name:'New client',meta_setup_required:true,meta_setup_ready:false};window.history.replaceState({},'', '/app/inbox');render(<App />);
  await waitFor(()=>expect(window.location.pathname).toBe('/app/settings'));
  expect(vi.mocked(fetchApi).mock.calls.some(([url])=>String(url).includes('/api/inbox/'))).toBe(false);
  expect(screen.getByRole('button',{name:'Meta Setup'})).toBeInTheDocument();expect(screen.queryByRole('button',{name:'Overview'})).not.toBeInTheDocument();expect(screen.queryByRole('button',{name:'Contacts'})).not.toBeInTheDocument();
+});
+
+test('shows the client dashboard and setup action before WhatsApp is connected', () => {
+  state.tenant = {id: 1, name: 'New client', meta_setup_required: true, meta_setup_ready: false};
+  window.history.replaceState({}, '', '/app/dashboard');
+  render(<App />);
+  expect(screen.getByRole('heading', {name: 'New client'})).toBeInTheDocument();
+  expect(screen.getByRole('button', {name: 'Set up WhatsApp'})).toBeInTheDocument();
+  expect(fetchApi).not.toHaveBeenCalledWith('/api/crm/overview/');
 });
 
 test('unlocks client navigation after verified bootstrap and keeps legacy clients open',()=>{

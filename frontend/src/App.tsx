@@ -10,6 +10,7 @@ import { DealsPage } from './pages/DealsPage';
 import { TasksPage } from './pages/TasksPage';
 import { BookingsPage } from './pages/BookingsPage';
 import { ServicesPage } from './pages/ServicesPage';
+import { ServiceFormPage } from './pages/ServiceFormPage';
 import { PlatformServicesPage } from './pages/PlatformServicesPage';
 import { KnowledgePage } from './pages/KnowledgePage';
 import { TeamPage } from './pages/TeamPage';
@@ -17,8 +18,12 @@ import { AccountProfile } from './components/settings/AccountProfile';
 import { SettingsPage } from './pages/SettingsPage';
 import { PlatformDashboardPage } from './pages/PlatformDashboardPage';
 import { PlatformTenantsPage } from './pages/PlatformTenantsPage';
+import { PlatformTenantCreatePage } from './pages/PlatformTenantCreatePage';
 import { PlatformTenantDetailPage } from './pages/PlatformTenantDetailPage';
 import { PlatformOperationsPage } from './pages/PlatformOperationsPage';
+import { PlatformUserEditPage } from './pages/PlatformUserEditPage';
+import { PlatformUserCreatePage } from './pages/PlatformUserCreatePage';
+import { LoadingState } from './components/LoadingState';
 import { PlatformAuditPage } from './pages/PlatformAuditPage';
 import { ReportsPage } from './pages/ReportsPage';
 import { UsagePage } from './pages/UsagePage';
@@ -52,8 +57,9 @@ export const App: React.FC = () => {
   };
 
   const isPlatformUser = Boolean(user?.is_superuser || (user as any)?.is_platform_operator || (user as any)?.platform_role);
-  const setupLocked = !(isPlatformUser && !isInspecting) && tenant?.meta_setup_required === true && tenant?.meta_setup_ready !== true;
-  const setupAllowedPaths = ['/app/settings', '/app/account', '/app/onboarding', '/app/subscription', '/app/usage', '/app/help-support'];
+  const canAddClientUser = user?.platform_role ? user.platform_role === 'SUPER_ADMIN' : Boolean(user?.is_superuser);
+  const setupLocked = !isPlatformUser && tenant?.meta_setup_required === true && tenant?.meta_setup_ready !== true;
+  const setupAllowedPaths = ['/app/dashboard', '/app/settings', '/app/account', '/app/onboarding', '/app/subscription', '/app/usage', '/app/help-support'];
 
   // Fallback initial redirect
   useEffect(() => {
@@ -72,35 +78,7 @@ export const App: React.FC = () => {
   }, [isLoading, user, isPlatformUser, tenant, isInspecting, currentPath, setupLocked]);
 
   if (isLoading) {
-    return (
-      <div
-        style={{
-          height: '100vh',
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          justifyContent: 'center',
-          backgroundColor: "var(--bg-card)",
-          color: "var(--text-main)",
-          gap: '1rem',
-        }}
-      >
-        <div
-          style={{
-            width: '2.5rem',
-            height: '2.5rem',
-            borderRadius: '50%',
-            border: "3px solid var(--border)",
-            borderTopColor: '#11B76D',
-            animation: 'spin 0.8s linear infinite',
-          }}
-        />
-        <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
-        <div style={{ fontSize: '0.875rem', color: "var(--text-muted)" }}>
-          Loading Neoriz WhatsApp Automation...
-        </div>
-      </div>
-    );
+    return <LoadingState variant="page" label="Opening Neoriz…" />;
   }
 
   if (error) {
@@ -165,7 +143,9 @@ export const App: React.FC = () => {
       case '/app/bookings':
         return <BookingsPage />;
       case '/app/services':
-        return <ServicesPage key={tenant?.id} />;
+        return <ServicesPage key={tenant?.id} onNavigate={navigate} />;
+      case '/app/services/new':
+        return <ServiceFormPage key="workspace-new-service" onNavigate={navigate} />;
       case '/app/knowledge':
         return <KnowledgePage />;
       case '/app/team':
@@ -184,18 +164,43 @@ export const App: React.FC = () => {
         return <PlatformDashboardPage onNavigate={navigate} />;
       case '/app/platform/tenants':
         return <PlatformTenantsPage onNavigate={navigate} />;
+      case '/app/platform/tenants/new':
+      case '/app/platform/tenants/new/':
+        return user?.is_superuser
+          ? <PlatformTenantCreatePage onNavigate={navigate} />
+          : <div role="alert">You do not have access to create a client workspace.</div>;
       case '/app/platform/services':
         return (user?.platform_role ? user.platform_role === 'SUPER_ADMIN' : user?.is_superuser)
-          ? <PlatformServicesPage />
+          ? <PlatformServicesPage onNavigate={navigate} />
+          : <div role="alert">Super Admin access is required to manage client services.</div>;
+      case '/app/platform/services/new':
+        return (user?.platform_role ? user.platform_role === 'SUPER_ADMIN' : user?.is_superuser)
+          ? <ServiceFormPage key="platform-new-service" platform onNavigate={navigate} />
           : <div role="alert">Super Admin access is required to manage client services.</div>;
       case '/app/platform/support':
         return <PlatformSupportPage />;
       case '/app/platform/users':
       case '/app/platform/operations':
-        return isPlatformUser ? <PlatformOperationsPage /> : <NotFoundPage onNavigate={navigate} />;
+        return isPlatformUser ? <PlatformOperationsPage onNavigate={navigate} canAddClientUser={canAddClientUser} /> : <NotFoundPage onNavigate={navigate} />;
+      case '/app/platform/users/new':
+      case '/app/platform/users/new/':
+        return canAddClientUser ? <PlatformUserCreatePage onNavigate={navigate} canCreateSuperAdmin={Boolean(user?.is_superuser)} />
+          : <div role="alert">Super Admin access is required to add client users.</div>;
       case '/app/platform/audit':
         return <PlatformAuditPage />;
       default: {
+        const userEdit = /^\/app\/platform\/users\/(\d+)\/edit\/?$/.exec(pathname);
+        if (userEdit) return <PlatformUserEditPage key={pathname} userId={Number(userEdit[1])} onNavigate={navigate} canIssueSetupLink={canAddClientUser} />;
+        const platformService = /^\/app\/platform\/services\/(\d+)\/(\d+)\/edit\/?$/.exec(pathname);
+        if (platformService) {
+          return (user?.platform_role ? user.platform_role === 'SUPER_ADMIN' : user?.is_superuser)
+            ? <ServiceFormPage key={pathname} platform tenantId={Number(platformService[1])} serviceId={Number(platformService[2])} onNavigate={navigate} />
+            : <div role="alert">Super Admin access is required to manage client services.</div>;
+        }
+        const workspaceService = /^\/app\/services\/(\d+)\/edit\/?$/.exec(pathname);
+        if (workspaceService) {
+          return <ServiceFormPage key={pathname} serviceId={Number(workspaceService[1])} onNavigate={navigate} />;
+        }
         const tenantDetailMatch = /^\/app\/platform\/tenants\/(\d+)$/.exec(pathname);
         if (tenantDetailMatch) {
           return <PlatformTenantDetailPage tenantId={Number(tenantDetailMatch[1])} onNavigate={navigate} />;

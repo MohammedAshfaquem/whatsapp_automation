@@ -1,3 +1,4 @@
+import { LoadingState } from '../components/LoadingState';
 import React, { useEffect, useState } from 'react';
 import { ArrowUpRight, Layers, MessageSquare, MoreHorizontal, RefreshCw, Users } from 'lucide-react';
 import { fetchApi } from '../api/client';
@@ -222,7 +223,7 @@ export const PlatformDashboardPage: React.FC<{ onNavigate: (path: string) => voi
               {tenants.length === 0 ? (
                 <tr>
                   <td colSpan={5} style={{ padding: '1.75rem', textAlign: 'center', color: 'var(--text-muted)' }}>
-                    {loading ? 'Loading workspaces...' : 'No client workspaces yet.'}
+                    {loading ? <LoadingState variant="table" label="Loading workspaces..." /> : 'No client workspaces yet.'}
                   </td>
                 </tr>
               ) : (

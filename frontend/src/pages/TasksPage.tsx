@@ -1,3 +1,4 @@
+import { LoadingState } from '../components/LoadingState';
 import Modal from '../components/Modal';
 import React, { useEffect, useState } from 'react';
 import { Activity, Contact } from '../types';
@@ -132,7 +133,7 @@ export const TasksPage: React.FC<TasksPageProps> = () => {
             {activities.length === 0 ? (
               <tr>
                 <td colSpan={7} style={{ textAlign: 'center', padding: '2rem', color: "var(--text-muted)" }}>
-                  {loading ? 'Loading tasks...' : 'No tasks matching current filter.'}
+                  {loading ? <LoadingState variant="table" label="Loading tasks..." /> : 'No tasks matching current filter.'}
                 </td>
               </tr>
             ) : (

@@ -176,7 +176,8 @@ class TenantMiddleware(MiddlewareMixin):
             '/password-reset/', '/admin/password_change/', '/app/account', '/app/platform/', '/platform/', '/activate', '/login', '/logout',
             '/verify-email', '/verify-recovery-email', '/resend-verification', '/static/', '/media/', '/terms', '/privacy',
         )
-        if tenant and tenant.requires_meta_setup and not path.startswith(setup_exempt):
+        inspecting_read = user.is_superuser and request.is_inspecting and request.method in ('GET', 'HEAD')
+        if tenant and tenant.requires_meta_setup and not inspecting_read and path != '/app/dashboard' and not path.startswith(setup_exempt):
             from .meta_setup import meta_setup_state
             state = meta_setup_state(tenant)
             if not state['ready']:

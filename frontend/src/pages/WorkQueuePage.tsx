@@ -1,3 +1,4 @@
+import { LoadingState } from '../components/LoadingState';
 import React, { useState, useEffect } from 'react';
 import { api } from '../api/client';
 import { Clock, AlertTriangle, MessageSquare, CheckSquare, Flame, RefreshCw, UserCheck } from 'lucide-react';
@@ -237,7 +238,7 @@ export const WorkQueuePage: React.FC<WorkQueuePageProps> = ({ onNavigate }) => {
         </div>
 
         {error ? (<div role="alert" style={{ padding: '1rem', color: "var(--danger)" }}>{error}</div>) : loading ? (
-          <div style={{ padding: '2.5rem', textAlign: 'center', color: "var(--text-muted)" }}>Loading work queue...</div>
+          <LoadingState label="Loading work queue..." />
         ) : getActiveItems().length === 0 ? (
           <div style={{ padding: '3rem', textAlign: 'center', color: "var(--text-muted)" }}>
             <CheckSquare size={36} style={{ margin: '0 auto 0.75rem', opacity: 0.5 }} />

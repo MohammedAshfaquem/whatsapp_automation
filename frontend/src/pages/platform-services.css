@@ -1,0 +1,33 @@
+.service-directory-heading,
+.service-directory-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .75rem;
+}
+
+.service-directory-heading { justify-content: space-between; }
+.service-directory-filters { align-items: flex-end; }
+.service-directory-filter { flex: 0 1 13rem; min-width: 0; }
+.service-directory-filter:last-child { flex-basis: 9rem; }
+.service-directory-filter:only-child { flex-basis: 13rem; }
+.service-directory-filter label {
+  display: block;
+  margin-bottom: .3rem;
+  color: var(--text-muted);
+  font-size: .78rem;
+  font-weight: 650;
+}
+.service-directory-filter select { min-height: 2.35rem; padding: .35rem .65rem; font-size: .82rem; }
+.service-directory-table th { white-space: nowrap; }
+.service-directory-table td:first-child { min-width: 11rem; }
+.service-directory-client {
+  display: block;
+  margin-top: .15rem;
+  color: var(--text-muted);
+  font-size: .75rem;
+}
+.tenant-status.service-status-inactive { color: var(--text-muted); }
+.service-status-inactive .tenant-status-dot { background: #87949d; box-shadow: 0 0 0 3px #edf0f2; }
+.service-directory-error { color: var(--danger); font-size: .85rem; }
+.tenant-actions-menu > button:disabled { opacity: .55; cursor: default; }

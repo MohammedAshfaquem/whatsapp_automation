@@ -1,8 +1,10 @@
+import { LoadingState } from '../components/LoadingState';
 import { Modal } from '../components/Modal';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { fetchApi } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import toast from 'react-hot-toast';
+import { createPortal } from 'react-dom';
 import {
   Plus,
   Search,
@@ -10,7 +12,15 @@ import {
   Check,
   Copy,
   Edit,
+  MoreVertical,
+  ExternalLink,
+  Pause,
+  Play,
+  Power,
+  Link,
+  X,
 } from 'lucide-react';
+import './platform-tenants.css';
 
 export const PlatformTenantsPage: React.FC<{ onNavigate: (path: string) => void }> = ({ onNavigate }) => {
   const { inspectTenant } = useAuth();
@@ -18,25 +28,11 @@ export const PlatformTenantsPage: React.FC<{ onNavigate: (path: string) => void 
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [focusedTenant,setFocusedTenant] = useState(new URLSearchParams(window.location.search).get('tenant_id') || '');
+  const [actionMenu, setActionMenu] = useState<{ tenant: any; top: number; left: number } | null>(null);
+  const actionMenuRef = useRef<HTMLDivElement>(null);
+  const actionTriggerRef = useRef<HTMLButtonElement | null>(null);
 
-  // Provisioning Modal State
-  const [showAddModal, setShowAddModal] = useState(false);
-  const [showMetaFields, setShowMetaFields] = useState(false);
-
-  // Form Fields (minimal required + optional Meta config)
-  const [name, setName] = useState('');
-  const [whatsappNumber, setWhatsappNumber] = useState('');
-  const [adminEmail, setAdminEmail] = useState('');
-  const [plan, setPlan] = useState('GROWTH');
-  const [metaAccessToken, setMetaAccessToken] = useState('');
-  const [metaPhoneNumberId, setMetaPhoneNumberId] = useState('');
-  const [metaBusinessAccountId, setMetaBusinessAccountId] = useState('');
-  const [metaVerifyToken, setMetaVerifyToken] = useState('');
-  const [metaAppSecret, setMetaAppSecret] = useState('');
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  // Activation Link Modal after provisioning
+  // Activation link for an existing workspace
   const [createdResult, setCreatedResult] = useState<{
     tenantName: string;
     activationUrl?: string;
@@ -85,6 +81,54 @@ export const PlatformTenantsPage: React.FC<{ onNavigate: (path: string) => void 
   useEffect(() => {
     loadTenants();
   }, []);
+
+  useEffect(() => {
+    if (!actionMenu) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Node;
+      if (!actionMenuRef.current?.contains(target) && !actionTriggerRef.current?.contains(target)) setActionMenu(null);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setActionMenu(null);
+        actionTriggerRef.current?.focus();
+      }
+    };
+    const frame = window.requestAnimationFrame(() => actionMenuRef.current?.querySelector<HTMLButtonElement>('button')?.focus());
+    window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [actionMenu]);
+
+  const toggleActionMenu = (event: React.MouseEvent<HTMLButtonElement>, tenant: any) => {
+    if (actionMenu?.tenant.id === tenant.id) {
+      setActionMenu(null);
+      return;
+    }
+    const rect = event.currentTarget.getBoundingClientRect();
+    const menuWidth = 216;
+    const menuHeight = tenant.owner_activation_pending ? 292 : 252;
+    const below = rect.bottom + menuHeight + 8 <= window.innerHeight;
+    actionTriggerRef.current = event.currentTarget;
+    setActionMenu({
+      tenant,
+      top: below ? rect.bottom + 6 : Math.max(8, rect.top - menuHeight - 6),
+      left: Math.max(8, Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - 8)),
+    });
+  };
+
+  const openEditWorkspace = (tenant: any) => {
+    setEditingTenant(tenant);
+    setEditLogoUrl(tenant.logo_url || '');
+    setEditTimezone(tenant.timezone || 'Asia/Kolkata');
+    setEditContactEmail(tenant.contact_email || '');
+    setEditContactPhone(tenant.contact_phone || '');
+    setActionMenu(null);
+  };
 
   const handleActivationLink = async (tenant: any) => {
     try {
@@ -263,75 +307,6 @@ export const PlatformTenantsPage: React.FC<{ onNavigate: (path: string) => void 
     }
   };
 
-  const handleProvision = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!name.trim()) {
-      setError('Client business name is required.');
-      return;
-    }
-    if (!/^\+[1-9][0-9]{7,14}$/.test(whatsappNumber.trim())) {
-      setError('Enter a valid business WhatsApp number in international format, e.g. +919876543210.');
-      return;
-    }
-    if (!adminEmail.trim()) {
-      setError('Owner / admin email is required.');
-      return;
-    }
-
-    try {
-      setSaving(true);
-      setError(null);
-      const res = await fetchApi<{
-        status: string;
-        tenant: { id: number; name: string; slug: string; logo_url?: string; owner_username?: string };
-        activation_url?: string;
-        message: string;
-      }>('/api/platform/tenants/', {
-        method: 'POST',
-        body: JSON.stringify({
-          name: name.trim(),
-          whatsapp_number: whatsappNumber.trim(),
-          contact_email: adminEmail.trim(),
-          admin_email: adminEmail.trim(),
-          plan,
-          admin_mode: 'new',
-          meta_config: {
-            access_token: metaAccessToken.trim(),
-            phone_number_id: metaPhoneNumberId.trim(),
-            business_account_id: metaBusinessAccountId.trim(),
-            verify_token: metaVerifyToken.trim(),
-            app_secret: metaAppSecret.trim(),
-          },
-        }),
-      });
-
-      setShowAddModal(false);
-      toast.success(res.message || `Client "${res.tenant.name}" created.`);
-      setCreatedResult({
-        tenantName: res.tenant.name,
-        activationUrl: res.activation_url,
-        ownerUsername: res.tenant.owner_username,
-      });
-
-      // Reset form
-      setName('');
-      setWhatsappNumber('');
-      setAdminEmail('');
-      setMetaAccessToken('');
-      setMetaPhoneNumberId('');
-      setMetaBusinessAccountId('');
-      setMetaVerifyToken('');
-      setMetaAppSecret('');
-      setShowMetaFields(false);
-
-      await loadTenants();
-    } catch (err: any) {
-      setError(err?.error || 'Could not provision client workspace');
-    } finally {
-      setSaving(false);
-    }
-  };
-
   const handleEditSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingTenant) return;
@@ -364,39 +339,40 @@ export const PlatformTenantsPage: React.FC<{ onNavigate: (path: string) => void 
   );
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem', maxWidth: '85rem', margin: '0 auto' }}>
+    <div className="platform-tenants-page" style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem', maxWidth: '85rem', margin: '0 auto' }}>
       {/* Header */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '1rem' }}>
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.25rem' }}>
             <h1 style={{ fontSize: '1.5rem', fontWeight: 800, color: "var(--text-main)" }}>Client Workspaces Directory</h1>
-            <span style={{ fontSize: '0.75rem', background: 'var(--primary-light)', color: "var(--primary)", border: '1px solid var(--primary-border)', padding: '0.2rem 0.5rem', borderRadius: '4px', fontWeight: 700 }}>
-              Super Admin Console
-            </span>
           </div>
           <p style={{ fontSize: '0.875rem', color: "var(--text-muted)" }}>
             Guided client provisioning, branding logos, plan entitlement bundles, and explicit support inspection.
           </p>
         </div>
 
-        <button onClick={() => { setError(null); setShowAddModal(true); }} className="btn btn-primary" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: 700 }}>
-          <Plus size={16} /> Provision Client Workspace
+        <button type="button" onClick={() => onNavigate('/app/platform/tenants/new')} className="btn btn-primary" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: 700 }}>
+          <Plus size={16} aria-hidden="true" /> Add client
         </button>
       </div>
 
-      {/* Filter / Search Bar */}
-      <div style={{ display: 'flex', gap: '1rem', alignItems: 'center', background: "var(--bg-card)", padding: '0.75rem 1rem', borderRadius: '8px', border: "1px solid var(--border)" }}>
-        <Search size={18} style={{ color: "var(--text-muted)" }} />
-        <input
-          type="text"
-          placeholder="Search by client name, slug, or administrator..."
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-          style={{ background: 'transparent', border: 'none', color: "var(--text-main)", fontSize: '0.9rem', outline: 'none', width: '100%' }}
-        />
-        <span style={{ fontSize: '0.8rem', color: "var(--text-muted)", whiteSpace: 'nowrap' }}>
-          {filteredTenants.length} of {tenants.length} Workspaces {focusedTenant && <button className="btn btn-secondary" onClick={()=>setFocusedTenant('')}>Show all workspaces</button>}
-        </span>
+      {/* Compact directory search and result count */}
+      <div className="tenant-directory-tools">
+        <label className="tenant-directory-search">
+          <Search size={17} aria-hidden="true" />
+          <span className="sr-only">Search client workspaces</span>
+          <input
+            type="search"
+            placeholder="Find a workspace..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+          />
+          {searchQuery && <button type="button" aria-label="Clear workspace search" onClick={() => setSearchQuery('')}><X size={15} /></button>}
+        </label>
+        <div className="tenant-directory-count" aria-live="polite">
+          {!loading && <><strong>{filteredTenants.length}</strong><span>of {tenants.length} workspaces</span></>}
+          {focusedTenant && <button type="button" onClick={() => setFocusedTenant('')}>Show all</button>}
+        </div>
       </div>
 
       {/* Workspaces Table */}
@@ -416,7 +392,7 @@ export const PlatformTenantsPage: React.FC<{ onNavigate: (path: string) => void 
             {loading ? (
               <tr>
                 <td colSpan={6} style={{ textAlign: 'center', padding: '3rem', color: "var(--text-muted)" }}>
-                  Loading workspaces...
+                  <LoadingState variant="table" label="Loading workspaces..." />
                 </td>
               </tr>
             ) : filteredTenants.length === 0 ? (
@@ -510,51 +486,28 @@ export const PlatformTenantsPage: React.FC<{ onNavigate: (path: string) => void 
 
                   {/* Status */}
                   <td style={{ padding: '0.85rem 1rem' }}>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem', alignItems: 'flex-start' }}>
-                      <button
-                        onClick={() => handleToggle(t.id)}
-                        className={`badge ${t.is_active ? 'badge-green' : 'badge-red'}`}
-                        style={{ cursor: 'pointer', border: 'none' }}
-                        title="Click to toggle Active / Suspended status"
-                      >
+                    <div className="tenant-status-stack">
+                      <span className={`tenant-status ${t.is_active ? 'is-active' : 'is-suspended'}`}>
+                        <span className="tenant-status-dot" aria-hidden="true" />
                         {t.is_active ? 'Active' : 'Suspended'}
-                      </button>
-                      {t.outbound_paused && (
-                        <span className="badge badge-amber" style={{ fontSize: '0.68rem' }}>Outbound Paused</span>
-                      )}
-                      {t.grace_until && (
-                        <span className="badge badge-gray" style={{ fontSize: '0.68rem' }}>Grace: {t.grace_until}</span>
-                      )}
+                      </span>
+                      {t.outbound_paused && <span className="tenant-status-note is-paused">WhatsApp paused</span>}
+                      {t.grace_until && <span className="tenant-status-note">Grace until {t.grace_until}</span>}
                     </div>
                   </td>
 
                   {/* Actions */}
                   <td style={{ padding: '0.85rem 1rem', textAlign: 'right' }}>
-                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem' }}>
-                      <button
-                        onClick={() => {
-                          setEditingTenant(t);
-                          setEditLogoUrl(t.logo_url || '');
-                          setEditTimezone(t.timezone || 'Asia/Kolkata');
-                          setEditContactEmail(t.contact_email || '');
-                          setEditContactPhone(t.contact_phone || '');
-                        }}
-                        className="btn btn-sm btn-secondary"
-                        style={{ padding: '0.35rem 0.65rem', fontSize: '0.75rem' }}
-                        title="Edit client details"
-                      >
-                        <Edit size={13} /> Edit
-                      </button>
-
-                      <button
-                        onClick={() => onNavigate(`/app/platform/tenants/${t.id}`)}
-                        className="btn btn-sm btn-primary"
-                        style={{ padding: '0.35rem 0.65rem', fontSize: '0.75rem' }}
-                        title="Open client details page"
-                      >
-                        Details
-                      </button>
-                    </div>
+                    <button
+                      type="button"
+                      className="tenant-actions-trigger"
+                      aria-label={`Actions for ${t.name}`}
+                      aria-haspopup="menu"
+                      aria-expanded={actionMenu?.tenant.id === t.id}
+                      onClick={(event) => toggleActionMenu(event, t)}
+                    >
+                      <MoreVertical size={19} aria-hidden="true" />
+                    </button>
                   </td>
                 </tr>
               ))
@@ -562,92 +515,6 @@ export const PlatformTenantsPage: React.FC<{ onNavigate: (path: string) => void 
           </tbody>
         </table>
       </div>
-
-      {/* Add Client Modal (Minimal Details + Optional Meta Config) */}
-      {showAddModal && (
-        <Modal title="Add Client Workspace" onClose={() => setShowAddModal(false)} maxWidth="580px" zIndex={100} style={{ background: "var(--bg-card)", border: "1px solid var(--border)", borderRadius: '12px', padding: '1.75rem', width: '100%', maxWidth: '580px', boxShadow: '0 25px 60px -12px rgba(15, 58, 38, 0.18)' }}>
-          {error && (
-            <div style={{ background: '#fff1f2', border: '1px solid #fecdd3', color: '#9f1239', padding: '0.75rem', borderRadius: '6px', marginBottom: '1rem', fontSize: '0.85rem' }}>
-              {error}
-            </div>
-          )}
-
-          <form onSubmit={handleProvision} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-            <div>
-              <label htmlFor="provision-client-name" style={{ display: 'block', fontSize: '0.85rem', fontWeight: 700, color: "var(--text-main)", marginBottom: '0.35rem' }}>Client Business Name *</label>
-              <input id="provision-client-name" type="text" required value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Apex Dental Clinic" className="form-input" style={{ width: '100%', padding: '0.65rem 0.85rem', background: "var(--bg-card-hover)", border: "1px solid var(--border)", borderRadius: '6px', color: "var(--text-main)" }} />
-            </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
-              <div>
-                <label htmlFor="provision-whatsapp-number" style={{ display: 'block', fontSize: '0.85rem', fontWeight: 700, color: "var(--text-main)", marginBottom: '0.35rem' }}>WhatsApp Number *</label>
-                <input id="provision-whatsapp-number" type="tel" required pattern="\+[1-9][0-9]{7,14}" value={whatsappNumber} onChange={(e) => setWhatsappNumber(e.target.value)} placeholder="+919876543210" className="form-input" style={{ width: '100%', padding: '0.65rem 0.85rem', background: "var(--bg-card-hover)", border: "1px solid var(--border)", borderRadius: '6px', color: "var(--text-main)" }} />
-              </div>
-              <div>
-                <label htmlFor="provision-admin-email" style={{ display: 'block', fontSize: '0.85rem', fontWeight: 700, color: "var(--text-main)", marginBottom: '0.35rem' }}>Owner / Admin Email *</label>
-                <input id="provision-admin-email" type="email" required value={adminEmail} onChange={(e) => setAdminEmail(e.target.value)} placeholder="owner@client.com" className="form-input" style={{ width: '100%', padding: '0.65rem 0.85rem', background: "var(--bg-card-hover)", border: "1px solid var(--border)", borderRadius: '6px', color: "var(--text-main)" }} />
-              </div>
-            </div>
-
-            <div>
-              <label htmlFor="provision-plan" style={{ display: 'block', fontSize: '0.85rem', fontWeight: 700, color: "var(--text-main)", marginBottom: '0.35rem' }}>Plan</label>
-              <select id="provision-plan" value={plan} onChange={(e) => setPlan(e.target.value)} className="form-input" style={{ width: '100%', padding: '0.65rem 0.85rem', background: "var(--bg-card-hover)", border: "1px solid var(--border)", borderRadius: '6px', color: "var(--text-main)" }}>
-                <option value="STARTER">Starter</option>
-                <option value="GROWTH">Growth</option>
-                <option value="PRO">Pro</option>
-                <option value="ENTERPRISE">Enterprise</option>
-              </select>
-            </div>
-
-            <div style={{ borderTop: "1px solid var(--border)", paddingTop: '0.75rem' }}>
-              <button type="button" onClick={() => setShowMetaFields((v) => !v)} className="btn btn-secondary" style={{ fontSize: '0.8rem', padding: '0.4rem 0.75rem' }}>
-                {showMetaFields ? 'Hide Meta WhatsApp Config' : '+ Add Meta WhatsApp Config (Optional)'}
-              </button>
-              <div style={{ fontSize: '0.75rem', color: "var(--text-muted)", marginTop: '0.35rem' }}>
-                Leave blank if the client will connect their own Meta credentials after activation.
-              </div>
-            </div>
-
-            {showMetaFields && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', background: "var(--bg-card-hover)", padding: '1rem', borderRadius: '8px', border: "1px solid var(--border)" }}>
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, color: "var(--text-main)", marginBottom: '0.25rem' }}>Access Token (`WHATSAPP_ACCESS_TOKEN`)</label>
-                  <input type="password" value={metaAccessToken} onChange={(e) => setMetaAccessToken(e.target.value)} placeholder="EAA..." className="form-input" style={{ width: '100%', padding: '0.55rem 0.75rem', background: "var(--bg-card)", border: "1px solid var(--border)", borderRadius: '6px', color: "var(--text-main)" }} />
-                </div>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, color: "var(--text-main)", marginBottom: '0.25rem' }}>Phone Number ID</label>
-                    <input type="text" value={metaPhoneNumberId} onChange={(e) => setMetaPhoneNumberId(e.target.value)} placeholder="e.g. 1432169266641522" className="form-input" style={{ width: '100%', padding: '0.55rem 0.75rem', background: "var(--bg-card)", border: "1px solid var(--border)", borderRadius: '6px', color: "var(--text-main)" }} />
-                  </div>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, color: "var(--text-main)", marginBottom: '0.25rem' }}>Business Account ID (WABA)</label>
-                    <input type="text" value={metaBusinessAccountId} onChange={(e) => setMetaBusinessAccountId(e.target.value)} placeholder="e.g. 1170352185515741" className="form-input" style={{ width: '100%', padding: '0.55rem 0.75rem', background: "var(--bg-card)", border: "1px solid var(--border)", borderRadius: '6px', color: "var(--text-main)" }} />
-                  </div>
-                </div>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, color: "var(--text-main)", marginBottom: '0.25rem' }}>Verify Token</label>
-                    <input type="text" value={metaVerifyToken} onChange={(e) => setMetaVerifyToken(e.target.value)} placeholder="Webhook verify token" className="form-input" style={{ width: '100%', padding: '0.55rem 0.75rem', background: "var(--bg-card)", border: "1px solid var(--border)", borderRadius: '6px', color: "var(--text-main)" }} />
-                  </div>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, color: "var(--text-main)", marginBottom: '0.25rem' }}>Meta App Secret</label>
-                    <input type="password" value={metaAppSecret} onChange={(e) => setMetaAppSecret(e.target.value)} placeholder="App secret" className="form-input" style={{ width: '100%', padding: '0.55rem 0.75rem', background: "var(--bg-card)", border: "1px solid var(--border)", borderRadius: '6px', color: "var(--text-main)" }} />
-                  </div>
-                </div>
-              </div>
-            )}
-
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '0.5rem', borderTop: "1px solid var(--border)", paddingTop: '1rem' }}>
-              <button type="button" onClick={() => setShowAddModal(false)} className="btn btn-secondary">
-                Cancel
-              </button>
-              <button type="submit" disabled={saving} className="btn btn-primary" style={{ fontWeight: 700 }}>
-                {saving ? 'Creating...' : 'Create Client'}
-              </button>
-            </div>
-          </form>
-        </Modal>
-      )}
 
       {/* Activation URL Result Modal */}
       {createdResult && (
@@ -708,7 +575,7 @@ export const PlatformTenantsPage: React.FC<{ onNavigate: (path: string) => void 
           style={{ background: "var(--bg-card)", border: "1px solid var(--border)", borderRadius: '12px', padding: '1.75rem', width: '100%', maxWidth: '660px' }}
         >
           {detailLoading && !detailTenant.name ? (
-            <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-muted)' }}>Loading client details...</div>
+            <LoadingState label="Loading client details..." />
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
               {detailError && (
@@ -901,6 +768,46 @@ export const PlatformTenantsPage: React.FC<{ onNavigate: (path: string) => void 
             </form>
 
         </Modal>
+      )}
+
+      {actionMenu && createPortal(
+        <div
+          ref={actionMenuRef}
+          className="tenant-actions-menu"
+          role="menu"
+          aria-label={`Actions for ${actionMenu.tenant.name}`}
+          data-theme={localStorage.getItem('neoriz_theme') === 'dark' ? 'dark' : 'light'}
+          style={{ top: actionMenu.top, left: actionMenu.left }}
+        >
+          <button type="button" role="menuitem" onClick={() => { onNavigate(`/app/platform/tenants/${actionMenu.tenant.id}`); setActionMenu(null); }}>
+            <ExternalLink size={15} /> Open details
+          </button>
+          <button type="button" role="menuitem" onClick={() => openEditWorkspace(actionMenu.tenant)}>
+            <Edit size={15} /> Edit workspace
+          </button>
+          <button type="button" role="menuitem" onClick={() => { handleInspect(actionMenu.tenant.id); setActionMenu(null); }}>
+            <Eye size={15} /> Inspect workspace
+          </button>
+          {actionMenu.tenant.owner_activation_pending && (
+            <button type="button" role="menuitem" onClick={() => { handleActivationLink(actionMenu.tenant); setActionMenu(null); }}>
+              <Link size={15} /> Generate setup link
+            </button>
+          )}
+          <div className="tenant-actions-divider" />
+          <button type="button" role="menuitem" onClick={() => { handleOutboundPause(actionMenu.tenant); setActionMenu(null); }}>
+            {actionMenu.tenant.outbound_paused ? <Play size={15} /> : <Pause size={15} />}
+            {actionMenu.tenant.outbound_paused ? 'Resume WhatsApp sends' : 'Pause WhatsApp sends'}
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className={actionMenu.tenant.is_active ? 'is-warning' : 'is-positive'}
+            onClick={() => { handleToggle(actionMenu.tenant.id); setActionMenu(null); }}
+          >
+            <Power size={15} /> {actionMenu.tenant.is_active ? 'Suspend workspace' : 'Activate workspace'}
+          </button>
+        </div>,
+        document.body,
       )}
     </div>
   );

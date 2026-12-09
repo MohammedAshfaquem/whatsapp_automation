@@ -1,3 +1,4 @@
+import { LoadingState } from '../components/LoadingState';
 import { Modal } from '../components/Modal';
 import React, { useState, useEffect } from 'react';
 import { api } from '../api/client';
@@ -241,7 +242,7 @@ export const AutomationsPage: React.FC = () => {
           </div>
 
           {loading ? (
-            <div style={{ padding: '2rem', textAlign: 'center', color: "var(--text-muted)" }}>Loading automation rules...</div>
+            <LoadingState label="Loading automation rules..." />
           ) : rules.length === 0 ? (
             <div style={{ padding: '2rem', textAlign: 'center', color: "var(--text-muted)" }}>No automation rules configured yet.</div>
           ) : (

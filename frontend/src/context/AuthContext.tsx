@@ -2,6 +2,7 @@ import React, { createContext, useContext, useEffect, useState } from 'react';
 import { BootstrapResponse, User, Tenant, Membership, UserTenant, CapabilitiesMap, UsageData } from '../types';
 import { fetchApi } from '../api/client';
 import { syncPush } from '../pwa';
+import toast from 'react-hot-toast';
 
 interface AuthContextType {
   user: User | null;
@@ -37,12 +38,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setIsLoading(true);
       setError(null);
       let data = await fetchApi<BootstrapResponse>('/api/auth/bootstrap/');
-      const notificationTenant = new URLSearchParams(window.location.search).get('notification_tenant');
-      if (notificationTenant && data.tenant?.id !== Number(notificationTenant) &&
-          data.user_tenants?.some(item => item.id === Number(notificationTenant))) {
-        await fetchApi('/api/auth/switch-tenant/', {method: 'POST', body: JSON.stringify({tenant_id: Number(notificationTenant)})});
+      const signedIn = data.signed_in;
+      const notificationTenant = Number(new URLSearchParams(window.location.search).get('notification_tenant'));
+      if (notificationTenant > 0 && data.tenant?.id !== notificationTenant &&
+          data.user_tenants?.some(item => item.id === notificationTenant)) {
+        await fetchApi('/api/auth/switch-tenant/', {
+          method: 'POST',
+          body: JSON.stringify({ tenant_id: notificationTenant }),
+        });
         data = await fetchApi<BootstrapResponse>('/api/auth/bootstrap/');
       }
+      if (signedIn || data.signed_in) toast.success('You’re signed in.', { id: 'session-sign-in' });
       setUser(data.user);
       setTenant(data.tenant);
       setMembership(data.membership);

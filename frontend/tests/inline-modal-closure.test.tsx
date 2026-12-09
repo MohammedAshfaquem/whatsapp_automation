@@ -22,22 +22,15 @@ describe('inline modal dismissal', () => {
       expect(onClose).toHaveBeenCalledTimes(1);
       expect(fetchApi).toHaveBeenCalledTimes(calls);
     });
-    it(`dismisses workspace provisioning using ${action} and retains its draft`, async () => {
-      render(<PlatformTenantsPage onNavigate={vi.fn()} />);
-      await waitFor(() => expect(fetchApi).toHaveBeenCalledTimes(1));
-      const open = screen.getByRole('button', { name: /Provision Client Workspace/ });
-      fireEvent.click(open);
-      expect(screen.getByRole('dialog')).toBeTruthy();
-      fireEvent.change(screen.getByPlaceholderText('e.g. Apex Dental Clinic'), { target: { value: 'Draft business' } });
-      if (action === 'close') fireEvent.click(screen.getByRole('button', { name: 'Close Add Client Workspace' }));
-      if (action === 'Escape') fireEvent.keyDown(document, { key: 'Escape' });
-      if (action === 'backdrop') fireEvent.click(screen.getByRole('dialog').parentElement!);
-      expect(screen.queryByRole('dialog')).toBeNull();
-      expect(fetchApi).toHaveBeenCalledTimes(1);
-      fireEvent.click(open);
-      expect((screen.getByPlaceholderText('e.g. Apex Dental Clinic') as HTMLInputElement).value).toBe('Draft business');
-    });
   }
+
+  it('opens the client creation page from the workspace directory', async () => {
+    const onNavigate = vi.fn();
+    render(<PlatformTenantsPage onNavigate={onNavigate} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Add client' }));
+    expect(onNavigate).toHaveBeenCalledWith('/app/platform/tenants/new');
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
 });
 
 

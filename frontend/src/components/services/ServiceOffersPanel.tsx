@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Pencil, Plus, Tag, Trash2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import Modal from '../Modal';
+import { LoadingState } from '../LoadingState';
 import { fetchApi } from '../../api/client';
 import { Service, ServiceOffer, ServiceOfferPlan } from '../../types';
 
@@ -214,9 +215,7 @@ export const ServiceOffersPanel: React.FC<ServiceOffersPanelProps> = ({ client, 
       {panelError && <p role="alert" style={{ color: 'var(--danger)' }}>{panelError}</p>}
 
       {loading ? (
-        <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-muted)' }}>
-          Loading offers...
-        </div>
+        <LoadingState label="Loading offers..." />
       ) : offers.length === 0 ? (
         <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-muted)', border: '1px dashed var(--border)', borderRadius: '0.5rem' }}>
           No offers configured yet. Click "Add Offer" to create one.

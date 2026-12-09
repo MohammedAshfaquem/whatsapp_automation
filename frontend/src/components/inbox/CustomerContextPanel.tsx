@@ -1,3 +1,4 @@
+import { LoadingState } from '../LoadingState';
 import { Modal } from '../Modal';
 import React, { useEffect, useState, useRef } from 'react';
 import { ContactDetailResponse } from '../../types';
@@ -284,10 +285,7 @@ export const CustomerContextPanel: React.FC<CustomerContextPanelProps> = ({
       <div className="flex-1 overflow-y-auto p-4 space-y-4">
         {/* Loading state */}
         {loading && !data && (
-          <div className="flex flex-col items-center justify-center py-12 text-slate-600 space-y-2">
-            <RefreshCw size={24} className="animate-spin text-emerald-700" />
-            <span className="text-xs">Loading customer context...</span>
-          </div>
+          <LoadingState label="Loading customer context..." />
         )}
 
         {/* Empty state: No customer linked */}

@@ -18,6 +18,7 @@ PLATFORM_ALIASES={'platform-dashboard':'/app/platform/dashboard','platform-tenan
 def entry_destination(request, user=None, next_url=None, login=False):
  user=user or request.user
  is_operator=user.is_superuser and (login or not getattr(request,'is_inspecting',False))
+ setup_required=False
  if is_operator:base='/app/platform/dashboard';tenant=None
  else:
   tenant=getattr(request,'tenant',None)
@@ -28,10 +29,11 @@ def entry_destination(request, user=None, next_url=None, login=False):
   if tenant is None:return '/access-pending/'
   from .meta_setup import meta_setup_state
   state=meta_setup_state(tenant)
-  base='/app/settings?tab=whatsapp' if state['required'] and not state['ready'] else '/app/dashboard'
+  setup_required=state['required'] and not state['ready']
+  base='/app/dashboard'
  if next_url and url_has_allowed_host_and_scheme(next_url,allowed_hosts={request.get_host()},require_https=request.is_secure()):
   target=urlsplit(next_url);path=target.path
   allowed=path=='/app/account' or (path.startswith('/app/platform/') if is_operator else path.startswith('/app/') and not path.startswith('/app/platform/'))
-  if allowed and (is_operator or base=='/app/dashboard' or path in ('/app/account','/app/settings','/app/onboarding')):
+  if allowed and (not setup_required or path in ('/app/dashboard','/app/account','/app/settings','/app/onboarding')):
    return path+('?' + target.query if target.query else '')
  return base
