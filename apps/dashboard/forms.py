@@ -8,7 +8,7 @@ class LoginForm(forms.Form):
         max_length=150,
         widget=forms.TextInput(attrs={
             'class': 'form-input',
-            'placeholder': 'Enter username or phone number',
+            'placeholder': 'Enter your email or username',
             'autocomplete': 'username',
             'required': 'required',
         })

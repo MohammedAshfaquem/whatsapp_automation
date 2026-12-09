@@ -100,7 +100,11 @@
         error.hidden = true; setBusy(true);
         if (!isRetry) append(title, true);
         input.value = '';
-        const typing = document.createElement('div'); typing.className = 'typing-dots'; typing.textContent = 'Preparing your reply…'; stream.append(typing); scroll();
+        const typing = document.createElement('div');
+        typing.className = 'typing-dots';
+        typing.textContent = 'Preparing your reply…';
+        stream.append(typing);
+        scroll();
         const requestId = isRetry && retry ? retry.requestId : crypto.randomUUID();
         retry = {message, title, requestId};
         const controller = new AbortController(); const timeout = setTimeout(() => controller.abort(), 45000);

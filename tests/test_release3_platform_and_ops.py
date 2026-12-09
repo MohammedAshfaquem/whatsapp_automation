@@ -149,6 +149,103 @@ def test_operator_rbac_and_session_revocation(r3_env):
     assert c_target.get('/api/inbox/conversations/').status_code == 401
 
 
+def test_platform_creates_client_login_scoped_to_one_workspace(r3_env):
+    from urllib.parse import urlsplit
+
+    second = r3_env['t2']
+    user_data = {
+        'full_name': 'Client Catalog Manager', 'email': 'client-manager@example.com',
+        'role': 'CLIENT',
+    }
+    endpoint = '/api/platform/operations/users/'
+    support = Client()
+    support.force_login(r3_env['sup_op'])
+    assert support.post(endpoint, user_data, content_type='application/json').status_code == 403
+
+    platform = Client()
+    platform.force_login(r3_env['sa'])
+    assert platform.post(endpoint, {**user_data, 'role': 'STAFF'}, content_type='application/json').status_code == 400
+    response = platform.post(endpoint, user_data, content_type='application/json')
+    assert response.status_code == 201
+    assert response.headers['Cache-Control'] == 'no-store'
+    assert response.json()['item']['awaiting_workspace']
+    assert 'activation_url' not in response.json()
+    user_id = response.json()['item']['id']
+    created = User.objects.get(pk=user_id)
+    assert not created.is_active and not created.is_staff and not created.is_superuser and not created.has_usable_password()
+    assert not created.tenant_memberships.exists()
+    assert platform.post(endpoint, user_data, content_type='application/json').status_code == 409
+    picker = f'{endpoint}unassigned-clients/'
+    assert [item['id'] for item in platform.get(picker).json()['clients']] == [user_id]
+    assert platform.post(f'{endpoint}{user_id}/activation/').status_code == 409
+    assert platform.patch(f'{endpoint}{user_id}/', {'platform_role': 'SUPER_ADMIN'}, content_type='application/json').status_code == 400
+
+    workspace_data = {
+        'name': 'Client Manager Workspace', 'whatsapp_number': '+919800010089',
+        'plan': r3_env['plan'].code, 'client_user_id': user_id,
+    }
+    provisioned = platform.post('/api/platform/tenants/', workspace_data, content_type='application/json')
+    assert provisioned.status_code == 201, provisioned.content
+    first = Tenant.objects.get(pk=provisioned.json()['tenant']['id'])
+    assert list(created.tenant_memberships.values_list('tenant_id', 'role')) == [(first.pk, 'OWNER')]
+    assert platform.get(picker).json()['clients'] == []
+    assert platform.post(
+        '/api/platform/tenants/',
+        {**workspace_data, 'name': 'Second Assignment', 'whatsapp_number': '+919800010090'},
+        content_type='application/json',
+    ).status_code == 409
+    assert not Tenant.objects.filter(name='Second Assignment').exists()
+
+    old_link = urlsplit(provisioned.json()['activation_url']).path
+    new_link = platform.post(f'{endpoint}{user_id}/activation/')
+    assert new_link.status_code == 200
+    assert new_link.headers['Cache-Control'] == 'no-store'
+
+    first_contact = Customer.objects.create(tenant=first, name='First client contact', phone_number='+919800010011')
+    Customer.objects.create(tenant=second, name='Second client contact', phone_number='+919800010012')
+    client = Client()
+    assert client.get(old_link).status_code == 400
+    password = 'Q7.adequate-fixture-password'
+    activation = client.post(urlsplit(new_link.json()['activation_url']).path, {
+        'password': password, 'confirm_password': password,
+    })
+    assert activation.status_code == 302
+    client.logout()
+    login = client.post('/login/', {'username': user_data['email'], 'password': password})
+    assert login.status_code == 302 and login.url.startswith('/app/settings')
+    client.logout()
+    Tenant.objects.filter(pk=first.pk).update(requires_meta_setup=False)
+    login = client.post('/login/', {'username': user_data['email'], 'password': password})
+    assert login.status_code == 302 and login.url == '/app/dashboard'
+    bootstrap = client.get('/api/auth/bootstrap/').json()
+    assert bootstrap['tenant']['id'] == first.pk
+    assert [workspace['id'] for workspace in bootstrap['user_tenants']] == [first.pk]
+    assert client.post('/api/auth/switch-tenant/', {'tenant_id': second.pk}, content_type='application/json').status_code == 403
+    assert client.get(endpoint).status_code == 403
+    contacts = client.get('/api/crm/contacts/')
+    assert contacts.status_code == 200
+    assert first_contact.name in contacts.content.decode()
+    assert 'Second client contact' not in contacts.content.decode()
+    assert platform.post(f'{endpoint}{user_id}/activation/').status_code == 409
+
+
+def test_only_django_superuser_can_create_super_admin_account(r3_env):
+    endpoint = '/api/platform/operations/users/'
+    payload = {'full_name': 'New Platform Admin', 'email': 'new-platform-admin@example.com', 'role': 'SUPER_ADMIN'}
+    delegated = User.objects.create_user('delegated_admin')
+    UserSecurityProfile.objects.create(user=delegated, platform_role=PlatformOperatorRole.SUPER_ADMIN)
+    client = Client()
+    client.force_login(delegated)
+    assert client.post(endpoint, payload, content_type='application/json').status_code == 403
+    client.force_login(r3_env['sa'])
+    response = client.post(endpoint, payload, content_type='application/json')
+    assert response.status_code == 201
+    assert response.json()['activation_url']
+    user = User.objects.get(email=payload['email'])
+    assert user.is_superuser and not user.has_usable_password()
+    assert not user.tenant_memberships.exists()
+
+
 def test_health_leases_outbound_pause_and_maintenance_mode(r3_env):
     t1 = r3_env['t1']
     now = timezone.now()

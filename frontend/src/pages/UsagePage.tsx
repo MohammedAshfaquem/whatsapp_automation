@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { LoadingState } from '../components/LoadingState';
 import { fetchApi } from '../api/client';
 import { MessageSquare, Users, FileText, UserCheck, RefreshCw } from 'lucide-react';
 
@@ -67,6 +68,8 @@ export const UsagePage: React.FC = () => {
   useEffect(() => {
     loadUsage();
   }, []);
+
+  if (!data && loading) return <LoadingState label="Loading workspace usage…" />;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem', maxWidth: '80rem', margin: '0 auto' }}>

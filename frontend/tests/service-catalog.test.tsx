@@ -4,26 +4,32 @@ import { expect, test, vi } from 'vitest';
 import { fetchApi } from '../src/api/client';
 import { ServicesPage } from '../src/pages/ServicesPage';
 import { PlatformServicesPage } from '../src/pages/PlatformServicesPage';
+import { ServiceFormPage } from '../src/pages/ServiceFormPage';
 
 vi.mock('../src/api/client', () => ({ fetchApi: vi.fn() }));
 
 test('adds a service for the client chosen in the platform console', async () => {
-  vi.mocked(fetchApi).mockResolvedValue({ services: [] }).mockResolvedValueOnce({
-    clients: [{ id: 3, name: 'North', slug: 'north' }, { id: 7, name: 'South', slug: 'south' }],
+  vi.mocked(fetchApi).mockImplementation(async endpoint => {
+    if (endpoint === '/api/platform/services/clients/') {
+      return { clients: [{ id: 3, name: 'North', slug: 'north' }, { id: 7, name: 'South', slug: 'south' }] };
+    }
+    return { services: [] };
   });
-  render(<PlatformServicesPage />);
-  await screen.findByRole('option', { name: 'South (south)' });
-  expect(screen.queryByRole('button', { name: 'Add Service' })).not.toBeInTheDocument();
-  fireEvent.change(screen.getByLabelText('Client workspace'), { target: { value: '3' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Add Service' }));
-  expect(screen.getByRole('dialog', { name: 'Add service for North' })).toBeInTheDocument();
-  fireEvent.keyDown(document, { key: 'Escape' });
+  const navigate = vi.fn();
+  const catalog = render(<PlatformServicesPage onNavigate={navigate} />);
+  await screen.findByRole('option', { name: 'South' });
+  expect(screen.getByLabelText('Client workspace')).toHaveValue('');
+  expect(screen.getByRole('button', { name: 'Add Service' })).toBeEnabled();
   fireEvent.change(screen.getByLabelText('Client workspace'), { target: { value: '7' } });
   fireEvent.click(screen.getByRole('button', { name: 'Add Service' }));
-  const form = within(screen.getByRole('dialog', { name: 'Add service for South' }));
-  fireEvent.change(form.getByLabelText(/Service Name/), { target: { value: 'Installation' } });
+  expect(navigate).toHaveBeenCalledWith('/app/platform/services/new?client=7');
+  catalog.unmount();
+  render(<ServiceFormPage platform onNavigate={navigate} />);
+  const form = within(await screen.findByRole('form', { name: 'Add service' }));
+  fireEvent.change(form.getByLabelText('Client workspace'), { target: { value: '7' } });
+  fireEvent.change(form.getByLabelText('Service name'), { target: { value: 'Installation' } });
   fireEvent.change(form.getByLabelText('Price amount'), { target: { value: '50' } });
-  fireEvent.click(form.getByRole('button', { name: 'Add Service' }));
+  fireEvent.click(form.getByRole('button', { name: 'Add service' }));
   await waitFor(() => expect(fetchApi).toHaveBeenCalledWith('/api/platform/tenants/7/services/', {
     method: 'POST', body: expect.stringContaining('"name":"Installation"'),
   }));
@@ -36,7 +42,7 @@ test('keeps inactive services visible and uses the workspace availability API', 
     formatted_price: 'USD 200 - USD 300', is_active: false,
   }] }).mockResolvedValueOnce({ id: 5, is_active: true });
 
-  render(<ServicesPage />);
+  render(<ServicesPage onNavigate={vi.fn()} />);
   await screen.findByText('No active services in catalog yet.');
   fireEvent.click(screen.getByRole('checkbox', { name: 'Show inactive' }));
   expect(await screen.findByText('USD 200 - USD 300')).toBeInTheDocument();
@@ -50,17 +56,15 @@ test('keeps inactive services visible and uses the workspace availability API', 
 
 test('submits both prices, currency, and description when creating a range', async () => {
   vi.mocked(fetchApi).mockResolvedValue({ services: [] });
-  render(<ServicesPage />);
-  await screen.findByText('No active services in catalog yet.');
-  fireEvent.click(screen.getByRole('button', { name: 'Add Service' }));
-  const form = within(screen.getByRole('dialog'));
-  fireEvent.change(form.getByLabelText(/Service Name/), { target: { value: 'Installation' } });
-  fireEvent.change(form.getByLabelText('Price Type'), { target: { value: 'PRICE_RANGE' } });
+  render(<ServiceFormPage onNavigate={vi.fn()} />);
+  const form = within(screen.getByRole('form', { name: 'Add service' }));
+  fireEvent.change(form.getByLabelText('Service name'), { target: { value: 'Installation' } });
+  fireEvent.change(form.getByLabelText('Price type'), { target: { value: 'PRICE_RANGE' } });
   fireEvent.change(form.getByLabelText('Minimum price'), { target: { value: '200.50' } });
   fireEvent.change(form.getByLabelText('Maximum price'), { target: { value: '300.50' } });
   fireEvent.change(form.getByLabelText('Currency'), { target: { value: 'usd' } });
   fireEvent.change(form.getByLabelText('Description'), { target: { value: 'Includes setup' } });
-  fireEvent.click(form.getByRole('button', { name: 'Add Service' }));
+  fireEvent.click(form.getByRole('button', { name: 'Add service' }));
 
   await waitFor(() => expect(fetchApi).toHaveBeenCalledWith('/api/services/', {
     method: 'POST',
@@ -79,23 +83,16 @@ test('edits an existing service in place and persists updated pricing via PATCH'
         currency: 'INR', contact_number: '+917736361739', description: 'Old desc', is_active: true,
       }],
     })
-    .mockResolvedValueOnce({ status: 'updated' })
-    .mockResolvedValueOnce({
-      services: [{
-        id: 11, name: 'Website Development', category: 'IT & Digital Services',
-        price_type: 'STARTING_FROM', price_type_display: 'Starting From',
-        price_amount: '3499.00', max_price: null, formatted_price: '₹3,499 onwards',
-        currency: 'INR', contact_number: '+917736361739', description: 'Starter ₹3,499 | Business ₹6,499 | Premium ₹9,999', is_active: true,
-      }],
-    });
+    .mockResolvedValueOnce({ status: 'updated' });
 
-  render(<ServicesPage />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Edit Website Development' }));
-  const form = within(screen.getByRole('dialog', { name: 'Edit Service: Website Development' }));
-  fireEvent.change(form.getByLabelText('Price Type'), { target: { value: 'STARTING_FROM' } });
+  const navigate = vi.fn();
+  render(<ServiceFormPage serviceId={11} onNavigate={navigate} />);
+  const form = within(await screen.findByRole('form', { name: 'Edit service' }));
+  expect(form.getByLabelText('Service name')).toHaveValue('Website Development');
+  fireEvent.change(form.getByLabelText('Price type'), { target: { value: 'STARTING_FROM' } });
   fireEvent.change(form.getByLabelText('Price amount'), { target: { value: '3499' } });
   fireEvent.change(form.getByLabelText('Description'), { target: { value: 'Starter ₹3,499 | Business ₹6,499 | Premium ₹9,999' } });
-  fireEvent.click(form.getByRole('button', { name: 'Save Changes' }));
+  fireEvent.click(form.getByRole('button', { name: 'Save changes' }));
 
   await waitFor(() => expect(fetchApi).toHaveBeenCalledWith('/api/services/11/', {
     method: 'PATCH',
@@ -110,5 +107,5 @@ test('edits an existing service in place and persists updated pricing via PATCH'
       description: 'Starter ₹3,499 | Business ₹6,499 | Premium ₹9,999',
     }),
   }));
-  expect(await screen.findByText('₹3,499 onwards')).toBeInTheDocument();
+  await waitFor(() => expect(navigate).toHaveBeenCalledWith('/app/services'));
 });

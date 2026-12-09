@@ -1,3 +1,4 @@
+import { LoadingState } from '../components/LoadingState';
 import Modal from '../components/Modal';
 import React, { useEffect, useState } from 'react';
 import { Contact, Company } from '../types';
@@ -297,7 +298,7 @@ export const ContactsPage: React.FC<ContactsPageProps> = () => {
             {contacts.length === 0 ? (
               <tr>
                 <td colSpan={7} style={{ textAlign: 'center', padding: '2rem', color: "var(--text-muted)" }}>
-                  {loading ? 'Loading contacts...' : 'No contacts found.'}
+                  {loading ? <LoadingState variant="table" label="Loading contacts..." /> : 'No contacts found.'}
                 </td>
               </tr>
             ) : (

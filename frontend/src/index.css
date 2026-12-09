@@ -5,20 +5,20 @@
 
 :root {
   color-scheme: light;
-  --brand-green: #10b981;
-  --primary: #18181b;
-  --primary-hover: #27272a;
-  --primary-light: #f4f4f5;
-  --primary-border: #e4e4e7;
-  --bg-app: #f8f9fb;
+  --brand-green: #087f5b;
+  --primary: #087f5b;
+  --primary-hover: #06694c;
+  --primary-light: #e6f4ee;
+  --primary-border: #b7ddce;
+  --bg-app: #eef3f6;
   --bg-dark: var(--bg-app);
   --bg-card: #ffffff;
-  --bg-card-hover: #f4f5f7;
-  --border: #e6e8ec;
-  --border-subtle: #dcdfe5;
-  --text-main: #111827;
-  --text-muted: #6b7280;
-  --text-dim: #9ca3af;
+  --bg-card-hover: #f2f6f7;
+  --border: #dce5e8;
+  --border-subtle: #cbd8dc;
+  --text-main: #18313b;
+  --text-muted: #5d727a;
+  --text-dim: #82949a;
   --danger: #b42318;
   --warning: #b45309;
   --info: #4f46e5;
@@ -31,7 +31,7 @@
 }
 
 body {
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-family: Inter, 'Segoe UI', sans-serif;
   background-color: var(--bg-dark);
   color: var(--text-main);
   min-height: 100vh;
@@ -106,7 +106,7 @@ body {
 .card {
   background-color: var(--bg-card);
   border: 1px solid var(--border);
-  border-radius: 0.75rem;
+  border-radius: 0.65rem;
   padding: 1.25rem;
 }
 

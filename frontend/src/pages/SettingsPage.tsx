@@ -1,3 +1,4 @@
+import { LoadingState } from '../components/LoadingState';
 import { PasswordInput } from '../components/PasswordInput';
 import { useAuth } from '../context/AuthContext';
 import { ClientDiagnostics } from './PlatformOperationsPage';
@@ -299,11 +300,7 @@ export const SettingsPage: React.FC = () => {
   };
 
   if (loading) {
-    return (
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '16rem', color: "var(--text-muted)" }}>
-        <RefreshCw size={20} className="animate-spin" style={{ marginRight: '0.5rem' }} /> Loading settings...
-      </div>
-    );
+    return <LoadingState label="Loading settings..." />;
   }
 
   return (

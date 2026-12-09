@@ -51,7 +51,7 @@ test('marks the current users page and keeps account access in the sidebar foote
   expect(users).toHaveAttribute('aria-current', 'page');
   expect(screen.getAllByRole('button', { current: 'page' })).toHaveLength(1);
   expect(screen.getByRole('button', { name: 'My Account' })).toBeInTheDocument();
-  expect(screen.getByRole('link', { name: 'Sign out' })).toHaveAttribute('href', '/logout/');
+  expect(within(screen.getByRole('complementary')).getByRole('link', { name: 'Sign out' })).toHaveAttribute('href', '/logout/');
 });
 test('setup-first client deep links cannot mount business pages',async()=>{
  state.tenant={id:1,name:'New client',meta_setup_required:true,meta_setup_ready:false};window.history.replaceState({},'', '/app/inbox');render(<App />);

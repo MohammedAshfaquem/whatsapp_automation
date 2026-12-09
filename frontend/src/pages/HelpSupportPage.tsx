@@ -1,3 +1,4 @@
+import { LoadingState } from '../components/LoadingState';
 import React, { useEffect, useState, useRef } from 'react';
 import { useVisibleAutoSync } from '../hooks/useVisibleAutoSync';
 import { fetchApi } from '../api/client';
@@ -251,7 +252,7 @@ export const HelpSupportPage: React.FC = () => {
         <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
           <h2 style={{ fontSize: '1rem', fontWeight: 600 }}>Your Support Tickets</h2>
           {loading && tickets.length === 0 ? (
-            <div style={{ color: 'var(--text-muted)', fontSize: '0.86rem' }}>Loading tickets...</div>
+            <LoadingState label="Loading tickets..." />
           ) : tickets.length === 0 ? (
             <div style={{ color: 'var(--text-muted)', fontSize: '0.86rem' }}>No platform support tickets found.</div>
           ) : (

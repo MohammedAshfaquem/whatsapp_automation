@@ -1,3 +1,4 @@
+import { LoadingState } from '../components/LoadingState';
 import React, { useEffect, useState } from 'react';
 import { Booking } from '../types';
 import { fetchApi } from '../api/client';
@@ -62,7 +63,7 @@ export const BookingsPage: React.FC = () => {
             {bookings.length === 0 ? (
               <tr>
                 <td colSpan={6} style={{ textAlign: 'center', padding: '2rem', color: "var(--text-muted)" }}>
-                  {loading ? 'Loading bookings...' : 'No bookings recorded.'}
+                  {loading ? <LoadingState variant="table" label="Loading bookings..." /> : 'No bookings recorded.'}
                 </td>
               </tr>
             ) : (

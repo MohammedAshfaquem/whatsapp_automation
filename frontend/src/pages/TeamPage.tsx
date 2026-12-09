@@ -1,6 +1,7 @@
+import React, { useEffect, useState } from 'react';
+import { LoadingState } from '../components/LoadingState';
 import Modal from '../components/Modal';
 import { PasswordInput } from '../components/PasswordInput';
-import React, { useEffect, useState } from 'react';
 import { TeamMember, Invitation } from '../types';
 import { fetchApi } from '../api/client';
 import { UserCheck, Plus, Shield, KeyRound, Edit3, Power } from 'lucide-react';
@@ -380,7 +381,7 @@ export const TeamPage: React.FC = () => {
             </thead>
             <tbody>
               {loading && members.length === 0 ? (
-                <tr><td colSpan={6} style={{ color: 'var(--text-muted)' }}>Loading team...</td></tr>
+                <tr><td colSpan={6}><LoadingState variant="table" label="Loading team..." /></td></tr>
               ) : members.map((m) => (
                 <tr key={m.id}>
                   <td>

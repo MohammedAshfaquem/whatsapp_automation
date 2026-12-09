@@ -1,3 +1,4 @@
+import { LoadingState } from '../components/LoadingState';
 import Modal from '../components/Modal';
 import React, { useEffect, useState } from 'react';
 import { DealStageData, Contact } from '../types';
@@ -456,7 +457,7 @@ export const DealsPage: React.FC<DealsPageProps> = () => {
 
             <div style={{ padding: '1.25rem' }}>
               {quotesLoading ? (
-                <div style={{ padding: '2rem', textAlign: 'center', color: "var(--text-muted)" }}>Loading quotations...</div>
+                <LoadingState label="Loading quotations..." />
               ) : quotes.length === 0 ? (
                 <div style={{ padding: '2.5rem', textAlign: 'center', color: "var(--text-muted)" }}>
                   <FileText size={32} style={{ margin: '0 auto 0.75rem', opacity: 0.4 }} />

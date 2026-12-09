@@ -123,12 +123,14 @@ def client_activation_link_api(request, tenant_id):
         if owner.is_superuser or owner.has_usable_password():
             return JsonResponse({'error': 'This owner already has a password. Activation links are only for pending accounts.'}, status=409)
         onboarding = ClientOnboarding.objects.filter(tenant=tenant).first()
-        if onboarding and not onboarding.email_verified:
+        manual_setup = onboarding and onboarding.allows_manual_owner_setup
+        if onboarding and not (onboarding.email_verified or manual_setup):
             return JsonResponse({'error': "Owner's email address must be verified before issuing a password setup link."}, status=409)
         token = AccountActivationToken.create_for_user(owner)
         url = request.build_absolute_uri(reverse('activate-account', args=[token.token]))
         from .email_service import queue_activation
-        queue_activation(request, token, tenant, onboarding=onboarding)
+        if not manual_setup:
+            queue_activation(request, token, tenant, onboarding=onboarding)
         TenantAuditLog.objects.create(tenant=tenant, actor=request.user, action='CREDENTIALS_UPDATED', summary='Pending client activation link regenerated', details={'user_id': owner.pk})
     response = JsonResponse({'activation_url': url, 'owner_username': owner.username, 'expires_at': token.expires_at.isoformat()})
     response['Cache-Control'] = 'no-store'

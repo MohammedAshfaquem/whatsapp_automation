@@ -29,6 +29,7 @@ from django.utils.text import slugify
 from django.db import transaction, IntegrityError
 from django.db.models import Q, Sum, Count
 from django.shortcuts import get_object_or_404
+from django.urls import reverse
 from django.views.decorators.csrf import ensure_csrf_cookie
 
 from apps.tenants.models import (
@@ -250,6 +251,7 @@ def session_bootstrap_api(request):
 
     return JsonResponse({
         'user': user_data,
+        'signed_in': request.session.pop('show_sign_in_notice', False),
         'tenant': tenant_data,
         'membership': membership_data,
         'user_tenants': user_tenants,
@@ -1640,6 +1642,22 @@ def platform_service_clients_api(request):
 
 
 @require_platform_area('services')
+@require_GET
+def platform_service_directory_api(request):
+    services = (
+        Service.objects.filter(tenant__is_active=True)
+        .select_related('tenant')
+        .order_by('name', 'tenant__name', 'id')
+    )
+    return JsonResponse({
+        'services': [
+            {**_serialize_service(service), 'client': {'id': service.tenant_id, 'name': service.tenant.name}}
+            for service in services
+        ],
+    })
+
+
+@require_platform_area('services')
 @require_http_methods(['GET', 'POST'])
 def platform_service_catalog_api(request, tenant_id):
     tenant = Tenant.objects.filter(pk=tenant_id, is_active=True).first()
@@ -2859,6 +2877,7 @@ def platform_tenants_api(request):
         plan_code = 'basic'
     admin_mode = data.get('admin_mode', 'new')
     existing_user_id = data.get('existing_user_id')
+    client_user_id = data.get('client_user_id')
     admin_username = data.get('admin_username', '').strip()
     admin_email = data.get('admin_email', '').strip().lower() or contact_email
     admin_name = data.get('admin_name', '').strip()
@@ -2868,7 +2887,9 @@ def platform_tenants_api(request):
         return JsonResponse({'error': 'Client business name is required.'}, status=400)
     if Tenant.objects.filter(name=name).exists():
         return JsonResponse({'error': 'A workspace with this name already exists.'}, status=400)
-    if not admin_email and not (admin_mode == 'existing' and existing_user_id):
+    if client_user_id is not None and (type(client_user_id) is not int or client_user_id < 1):
+        return JsonResponse({'error': 'Choose a valid client account.'}, status=400)
+    if not admin_email and client_user_id is None and not (admin_mode == 'existing' and existing_user_id):
         return JsonResponse({'error': 'Administrator email is required.'}, status=400)
 
     base_slug = slugify(data.get('slug') or name)[:150] or 'workspace'
@@ -2904,6 +2925,20 @@ def platform_tenants_api(request):
 
     try:
         with transaction.atomic():
+            selected_client = None
+            if client_user_id is not None:
+                selected_client = User.objects.select_for_update().filter(pk=client_user_id).first()
+                profile = UserSecurityProfile.objects.filter(user_id=client_user_id, admin_provisioned_client=True).first()
+                if (
+                    not selected_client or not profile or profile.platform_role or selected_client.is_active
+                    or selected_client.is_superuser or selected_client.is_staff
+                    or selected_client.has_usable_password() or not selected_client.email
+                    or selected_client.tenant_memberships.exists()
+                ):
+                    return JsonResponse({'error': 'Select a client account that is still awaiting a workspace.'}, status=409)
+                admin_email = selected_client.email
+                contact_email = admin_email
+
             tenant = Tenant.objects.create(
                 name=name,
                 slug=slug,
@@ -2920,7 +2955,13 @@ def platform_tenants_api(request):
             )
 
             activation_url = None
-            if admin_mode == 'existing' and existing_user_id:
+            if selected_client:
+                owner_user = selected_client
+                owner_user.is_active = True
+                owner_user.save(update_fields=['is_active'])
+                token_obj = AccountActivationToken.create_for_user(owner_user)
+                activation_url = request.build_absolute_uri(reverse('activate-account', args=[token_obj.token]))
+            elif admin_mode == 'existing' and existing_user_id:
                 owner_user = get_object_or_404(User, id=existing_user_id)
             elif User.objects.filter(email__iexact=admin_email).exists():
                 matches = User.objects.filter(email__iexact=admin_email)
@@ -2946,7 +2987,6 @@ def platform_tenants_api(request):
                 owner_user.set_unusable_password()
                 owner_user.save()
                 token_obj = AccountActivationToken.create_for_user(owner_user)
-                from django.urls import reverse
                 activation_url = request.build_absolute_uri(reverse('activate-account', args=[token_obj.token]))
                 from .email_service import queue_activation
                 queue_activation(request, token_obj, tenant)
@@ -2954,6 +2994,9 @@ def platform_tenants_api(request):
             if owner_user.is_superuser:
                 transaction.set_rollback(True)
                 return JsonResponse({'error': 'A platform Super Admin cannot be a client workspace owner.'}, status=400)
+            if not selected_client and UserSecurityProfile.objects.filter(user=owner_user, admin_provisioned_client=True).exists():
+                transaction.set_rollback(True)
+                return JsonResponse({'error': 'Select an unassigned client account in the workspace owner field.'}, status=409)
 
             TenantMembership.objects.create(
                 tenant=tenant,
@@ -3032,7 +3075,7 @@ def platform_tenants_api(request):
         return JsonResponse({'error': 'This WhatsApp number or workspace identity was claimed concurrently. Use a unique client number and retry.'}, status=409)
 
     meta_state = meta_setup_state(tenant)
-    return JsonResponse({
+    response = JsonResponse({
         'status': 'provisioned',
         'tenant': {
             'id': tenant.id,
@@ -3041,6 +3084,7 @@ def platform_tenants_api(request):
             'logo_url': tenant.effective_logo_url,
             'logo_source_url': '' if (tenant.logo_url or '').startswith('s3://') else (tenant.logo_url or ''),
             'owner_username': owner_user.username,
+            'owner_email': owner_user.email,
             'whatsapp_number': tenant.whatsapp_number,
             'meta_setup_required': meta_state['required'],
             'meta_setup_ready': meta_state['ready'],
@@ -3048,6 +3092,8 @@ def platform_tenants_api(request):
         'activation_url': activation_url,
         'message': f"Client workspace '{tenant.name}' provisioned successfully."
     }, status=201)
+    response['Cache-Control'] = 'no-store'
+    return response
 
 
 @api_login_required
@@ -3159,6 +3205,8 @@ def platform_staff_request_action_api(request, request_id, action):
         with transaction.atomic():
             email = staff_req.email.strip().lower()
             user = User.objects.filter(email__iexact=email).first()
+            if user and UserSecurityProfile.objects.filter(user=user, admin_provisioned_client=True).exists():
+                return JsonResponse({'error': 'This client account can only be assigned during client business creation.'}, status=409)
             activation_url = None
 
             if not user:

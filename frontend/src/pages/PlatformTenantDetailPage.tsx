@@ -1,14 +1,46 @@
+import { LoadingState } from '../components/LoadingState';
 import React, { useEffect, useState } from 'react';
 import { ArrowLeft, Eye } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { fetchApi } from '../api/client';
 import { useAuth } from '../context/AuthContext';
+import { ServiceOffersPanel } from '../components/services/ServiceOffersPanel';
+import type { Service } from '../types';
+
+function ClientServiceOffers({ client }: { client: { id: number; name: string } }) {
+  const [opened, setOpened] = useState(false);
+  const [services, setServices] = useState<Service[] | null>(null);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!opened) return;
+    let current = true;
+    fetchApi<{ services: Service[] }>(`/api/platform/tenants/${client.id}/services/`)
+      .then(data => { if (current) setServices(data.services); })
+      .catch(cause => { if (current) setError(cause?.error || 'Could not load client services.'); });
+    return () => { current = false; };
+  }, [client.id, opened]);
+
+  return (
+    <details className="card" onToggle={event => { if (event.currentTarget.open) setOpened(true); }}>
+      <summary style={{ cursor: 'pointer', fontSize: '.95rem', fontWeight: 700 }}>Service offers</summary>
+      {opened && (
+        <div style={{ marginTop: '1rem' }}>
+          {error ? <p role="alert">{error}</p>
+            : services ? <ServiceOffersPanel client={client} services={services} />
+              : <LoadingState label="Loading client services…" />}
+        </div>
+      )}
+    </details>
+  );
+}
 
 export const PlatformTenantDetailPage: React.FC<{
   tenantId: number;
   onNavigate: (path: string) => void;
 }> = ({ tenantId, onNavigate }) => {
-  const { inspectTenant } = useAuth();
+  const { inspectTenant, user } = useAuth();
+  const canManageOffers = user?.platform_role ? user.platform_role === 'SUPER_ADMIN' : user?.is_superuser;
   const [tenant, setTenant] = useState<any | null>(null);
   const [meta, setMeta] = useState<any | null>(null);
   const [loading, setLoading] = useState(true);
@@ -226,7 +258,7 @@ export const PlatformTenantDetailPage: React.FC<{
 
       {loading && !tenant ? (
         <div style={{ padding: '2.5rem', textAlign: 'center', color: 'var(--text-muted)', background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: '10px' }}>
-          Loading client details...
+          <LoadingState label="Loading client details..." />
         </div>
       ) : tenant && (
         <>
@@ -242,6 +274,10 @@ export const PlatformTenantDetailPage: React.FC<{
               <div><span style={{ color: 'var(--text-muted)' }}>Meta Status:</span> <strong>{meta?.ready ? `Verified (${meta.display_phone_number || tenant.whatsapp_number})` : (meta?.reason || 'Not configured')}</strong></div>
             </div>
           </div>
+
+          {tenant.is_active && canManageOffers && (
+            <ClientServiceOffers key={tenantId} client={{ id: tenantId, name: tenant.name }} />
+          )}
 
           {/* Meta Config (5 fields) */}
           <form onSubmit={handleSaveMeta} style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem', background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: '10px', padding: '1.25rem' }}>

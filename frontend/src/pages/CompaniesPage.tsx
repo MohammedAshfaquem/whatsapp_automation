@@ -1,3 +1,4 @@
+import { LoadingState } from '../components/LoadingState';
 import Modal from '../components/Modal';
 import React, { useEffect, useState } from 'react';
 import { Company } from '../types';
@@ -81,7 +82,7 @@ export const CompaniesPage: React.FC = () => {
             {companies.length === 0 ? (
               <tr>
                 <td colSpan={5} style={{ textAlign: 'center', padding: '2rem', color: "var(--text-muted)" }}>
-                  {loading ? 'Loading...' : 'No companies recorded yet.'}
+                  {loading ? <LoadingState variant="table" label="Loading..." /> : 'No companies recorded yet.'}
                 </td>
               </tr>
             ) : (

@@ -485,6 +485,8 @@ class TenantInvitation(models.Model):
             raise ValueError("Invitation has already been accepted.")
         if self.is_expired:
             raise ValueError("Invitation has expired.")
+        if getattr(getattr(user, 'security_profile', None), 'admin_provisioned_client', False):
+            raise ValueError('This client account can only be assigned during client business creation.')
         
         membership, created = TenantMembership.objects.get_or_create(
             tenant=self.tenant,
@@ -725,6 +727,19 @@ class ClientOnboarding(models.Model):
 
     def __str__(self):
         return f"{self.business_name} ({self.owner_email}) [{self.approval_status}]"
+
+    @property
+    def allows_manual_owner_setup(self):
+        owner = self.owner_user
+        profile = getattr(owner, 'security_profile', None)
+        return (
+            self.source == OnboardingSource.SUPERADMIN_INVITE
+            and self.approval_status == OnboardingApprovalStatus.APPROVED
+            and self.tenant_id is not None and self.tenant.is_active
+            and owner is not None and owner.is_active and not owner.is_superuser
+            and profile is not None and profile.admin_provisioned_client and not profile.platform_role
+            and owner.tenant_memberships.filter(tenant_id=self.tenant_id, role=TenantRole.OWNER, is_active=True).exists()
+        )
 
 
 class VerificationPurpose(models.TextChoices):
@@ -1063,6 +1078,7 @@ class UserSecurityProfile(models.Model):
     internal_identifier = models.CharField(max_length=254, unique=True, null=True, blank=True)
     is_synthetic_identifier = models.BooleanField(default=False)
     skip_mailbox_gate = models.BooleanField(default=False)
+    admin_provisioned_client = models.BooleanField(default=False)
     recovery_email = models.EmailField(max_length=254, blank=True, default='')
     recovery_email_verified = models.BooleanField(default=False)
     recovery_email_verified_at = models.DateTimeField(null=True, blank=True)

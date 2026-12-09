@@ -1,3 +1,4 @@
+import { LoadingState } from '../LoadingState';
 import React, { useEffect, useState } from 'react';
 import { PasswordInput } from '../PasswordInput';
 import { Modal } from '../Modal';
@@ -151,7 +152,7 @@ export const AccountProfile: React.FC = () => {
             </div>
           </form>
         ) : (
-          !error && <p>Loading profile...</p>
+          !error && <LoadingState label="Loading profile..." />
         )}
         {passwordSaved && <p role="status">Password changed.</p>}
         {passwordOpen && (

@@ -72,6 +72,7 @@ export interface UsageData {
 
 export interface BootstrapResponse {
   user: User;
+  signed_in?: boolean;
   tenant: Tenant | null;
   membership: Membership | null;
   user_tenants: UserTenant[];

@@ -1,3 +1,4 @@
+import { LoadingState } from '../components/LoadingState';
 import React, { useState, useEffect } from 'react';
 import { api } from '../api/client';
 import { LifeBuoy, CheckSquare } from 'lucide-react';
@@ -119,7 +120,7 @@ export const SupportPage: React.FC = () => {
           </div>
 
           {loading ? (
-            <div style={{ padding: '2.5rem', textAlign: 'center', color: "var(--text-muted)" }}>Loading tickets...</div>
+            <LoadingState label="Loading tickets..." />
           ) : tickets.length === 0 ? (
             <div style={{ padding: '3rem', textAlign: 'center', color: "var(--text-muted)" }}>
               <LifeBuoy size={36} style={{ margin: '0 auto 0.75rem', opacity: 0.5 }} />
@@ -186,7 +187,7 @@ export const SupportPage: React.FC = () => {
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
           {loading ? (
-            <div style={{ padding: '2.5rem', textAlign: 'center', color: "var(--text-muted)" }}>Loading onboarding checklists...</div>
+            <LoadingState label="Loading onboarding checklists..." />
           ) : checklists.length === 0 ? (
             <div style={{ padding: '3rem', textAlign: 'center', color: "var(--text-muted)", backgroundColor: "var(--bg-card)", borderRadius: '8px', border: "1px solid var(--border)" }}>
               <CheckSquare size={36} style={{ margin: '0 auto 0.75rem', opacity: 0.5 }} />
