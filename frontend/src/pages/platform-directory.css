@@ -1,0 +1,27 @@
+.platform-directory { display: grid; gap: 1rem; max-width: 85rem; margin-inline: auto; }
+.platform-directory-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; }
+.platform-directory h1 { font-size: 1.5rem; font-weight: 750; letter-spacing: -.02em; }
+.platform-directory header p { margin-top: .25rem; color: var(--text-muted); font-size: .875rem; }
+.platform-directory-tools { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
+.platform-directory-tools > :is(select, label:not(.platform-directory-search)) { width: min(100%, 11rem); }
+.platform-directory-tools .platform-workspace-id { width: min(100%, 9rem); }
+.platform-directory-tools > label:not(.platform-directory-search) { font-size: .78rem; }
+.platform-directory-tools :is(select, input, .btn) { min-height: 2.35rem; }
+.platform-directory-search { display: flex; align-items: center; gap: .55rem; width: min(100%, 19rem); padding-inline: .7rem; border: 1px solid var(--border); border-radius: .65rem; color: var(--text-muted); }
+.platform-directory-search svg { flex: none; }
+.platform-directory-search input[type="search"] { border: 0; padding: 0; background: transparent; }
+.platform-directory-search:focus-within { outline: 2px solid var(--primary); outline-offset: 2px; }
+.platform-directory-search input[type="search"]:focus-visible { outline: none; }
+.platform-directory-count { margin-inline-start: auto; color: var(--text-muted); font-size: .8rem; }
+.platform-directory-table { min-width: 42rem; }
+.platform-directory-table :is(th, td) { vertical-align: middle; }
+.platform-directory-table time { white-space: nowrap; }
+.platform-directory-subtext { display: block; margin-top: .18rem; color: var(--text-muted); font-size: .78rem; overflow-wrap: anywhere; }
+.platform-directory-table strong { font-weight: 650; }
+.platform-directory-workspace { display: block; color: var(--primary); text-underline-offset: .2em; }
+.platform-directory-table .tenant-status { white-space: nowrap; }
+.platform-directory-table .tenant-status.is-inactive { color: var(--text-muted); }
+.platform-directory-table .tenant-status.is-inactive .tenant-status-dot { background: #83949c; box-shadow: 0 0 0 3px #edf1f2; }
+.platform-directory-table .tenant-status.is-pending { color: #855611; }
+.platform-directory-table .tenant-status.is-pending .tenant-status-dot { background: #bc8328; box-shadow: 0 0 0 3px #fbefd8; }
+.platform-directory-pagination { display: flex; align-items: center; justify-content: flex-end; gap: .6rem; color: var(--text-muted); font-size: .8rem; }

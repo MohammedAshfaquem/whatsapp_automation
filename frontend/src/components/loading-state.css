@@ -1,0 +1,64 @@
+.loading-state {
+  --loading-muted: #58716a;
+  --loading-accent: #087f5b;
+  --loading-track: #dcece5;
+  --loading-placeholder: #eaf1ee;
+  color: var(--loading-muted);
+}
+.workspace-shell[data-theme="dark"] .loading-state {
+  --loading-muted: #bdd2c9;
+  --loading-accent: #76cbaa;
+  --loading-track: #344a42;
+  --loading-placeholder: #344a42;
+}
+.loading-state--panel, .loading-state--page {
+  display: grid;
+  place-items: center;
+  min-height: 7rem;
+  padding: 1rem;
+}
+.loading-state--page { min-height: 100dvh; }
+.loading-state-label {
+  display: inline-flex;
+  align-items: center;
+  gap: .65rem;
+  font-size: .85rem;
+  font-weight: 550;
+}
+.loading-state-spinner {
+  width: 1.15rem;
+  height: 1.15rem;
+  flex: 0 0 1.15rem;
+  border: 2px solid var(--loading-track);
+  border-top-color: var(--loading-accent);
+  border-radius: 50%;
+  animation: loading-state-spin .75s linear infinite;
+}
+.loading-state-row {
+  display: grid;
+  grid-template-columns: 1.7fr 1fr 1fr .75fr 1.25rem;
+  align-items: center;
+  gap: clamp(.4rem, 3vw, 2rem);
+  min-height: 3.3rem;
+  padding: .6rem .25rem;
+}
+.loading-state-row + .loading-state-row { border-top: 1px solid var(--border); }
+.loading-state-identity { display: grid; gap: .35rem; }
+.loading-state-row i {
+  display: block;
+  width: 55%;
+  height: .55rem;
+  border-radius: 1rem;
+  background: var(--loading-placeholder);
+  animation: loading-state-pulse 1.4s ease-in-out infinite alternate;
+}
+.loading-state-identity i:first-child { width: 64%; height: .7rem; }
+.loading-state-identity i:last-child { width: 44%; }
+.loading-state-row > i:last-child { justify-self: center; width: .4rem; height: .4rem; }
+.loading-state-row:nth-child(2) i { animation-delay: .15s; }
+.loading-state-row:nth-child(3) i { animation-delay: .3s; }
+@keyframes loading-state-spin { to { transform: rotate(360deg); } }
+@keyframes loading-state-pulse { to { opacity: .46; } }
+@media (prefers-reduced-motion: reduce) {
+  .loading-state-spinner, .loading-state-row i { animation: none; }
+}
