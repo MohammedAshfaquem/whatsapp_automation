@@ -40,7 +40,7 @@ def test_migration_failure_keeps_traffic_stopped(monkeypatch):
     monkeypatch.setattr(lightsail, 'backup', lambda: calls.append(('backup',)))
     with pytest.raises(subprocess.CalledProcessError):
         lightsail.deploy()
-    stop = calls.index(('stop', 'proxy', 'retry', 'web'))
+    stop = calls.index(('stop', 'proxy', 'events', 'retry', 'web'))
     assert calls.index(('backup',)) < stop
     assert calls[stop + 1] == ('run', '--rm', 'web', 'python', 'manage.py', 'migrate', '--noinput')
     assert not any(call[:3] == ('up', '-d', '--wait') and 'proxy' in call for call in calls)
@@ -64,4 +64,4 @@ def test_backend_only_release_defers_public_proxy(monkeypatch):
     monkeypatch.setattr(lightsail, 'compose', lambda *args, **kwargs: calls.append(args))
     monkeypatch.setattr(lightsail, 'backup', lambda: None)
     lightsail.deploy(backend_only=True)
-    assert calls[-1] == ('up', '-d', '--wait', '--wait-timeout', '240', 'web', 'retry')
+    assert calls[-1] == ('up', '-d', '--wait', '--wait-timeout', '240', 'web', 'retry', 'events')

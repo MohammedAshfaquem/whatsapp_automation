@@ -145,7 +145,7 @@ def test_super_admin_can_inspect_workspace_before_whatsapp_setup(client, spa_set
     login = client.post('/login/', {'username': spa_setup['superadmin'].username, 'password': 'SuperPass123!'})
     assert login.url == '/app/platform/dashboard'
     directory = client.get(directory_url)
-    assert {item['id'] for item in directory.json()['tenants']} == {target.pk, other.pk}
+    assert {item['id'] for item in directory.json()['tenants']} == set(Tenant.objects.values_list('pk', flat=True))
     for tenant in (target, other):
         details = client.get(f'{directory_url}{tenant.pk}/details/')
         assert details.json()['tenant']['id'] == tenant.pk
@@ -366,7 +366,7 @@ def test_spa_app_shell_serves_html(client, spa_setup):
     assert res.status_code == 200
     content = res.content.decode()
     assert 'id="root"' in content
-    assert 'Neoriz WhatsApp Automation' in content
+    assert '<title>WhatsApp Automation</title>' in content
     assert 'dist/assets/index.js' in content
     assert 'dist/assets/index.css' in content
 
