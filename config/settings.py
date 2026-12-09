@@ -87,6 +87,7 @@ INSTALLED_APPS = [
     'apps.bookings',
     'apps.whatsapp',
     'apps.dashboard',
+    'mobile_push.apps.MobilePushConfig',
 ]
 
 MIDDLEWARE = [
@@ -269,3 +270,7 @@ PASSWORD_RESET_TIMEOUT = 3600
 WEB_PUSH_PUBLIC_KEY = os.environ.get('WEB_PUSH_PUBLIC_KEY', '')
 WEB_PUSH_PRIVATE_KEY = os.environ.get('WEB_PUSH_PRIVATE_KEY', '')
 WEB_PUSH_SUBJECT = os.environ.get('WEB_PUSH_SUBJECT', '')
+
+# Native push: explicitly enabled only after credential and migration checks.
+MOBILE_FCM_ENABLED = os.getenv('MOBILE_FCM_ENABLED', 'False').lower() == 'true'
+MOBILE_FCM_PROJECT_ID = os.getenv('MOBILE_FCM_PROJECT_ID', '')

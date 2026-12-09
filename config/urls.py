@@ -26,6 +26,7 @@ urlpatterns = [
 
     # API endpoints
     path('api/', include('apps.tenants.spa_urls')),
+    path('api/mobile/', include('mobile_push.urls')),
     path('api/services/', include('apps.services.urls')),
     path('api/chat/', include('apps.chatbot.urls')),
     path('api/bookings/', include('apps.bookings.urls')),
