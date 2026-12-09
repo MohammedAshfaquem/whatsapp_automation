@@ -102,7 +102,7 @@ export function PlatformTenantCreatePage({ onNavigate }: { onNavigate: (path: st
             <span className="client-create-icon"><Check size={22} aria-hidden="true" /></span>
             <div>
               <h1 ref={headingRef} tabIndex={-1}>Client workspace created</h1>
-              <p>{result.tenant.name} is ready for owner setup.</p>
+              <p>{result.tenant.name} is ready for its owner.</p>
             </div>
           </header>
           <section className="client-create-card" aria-labelledby="client-activation-title">
@@ -121,7 +121,7 @@ export function PlatformTenantCreatePage({ onNavigate }: { onNavigate: (path: st
                   <p id="client-activation-help">Share this single-use link with the owner so they can set their password. It expires after 48 hours and is not emailed automatically.</p>
                   {copyFeedback && <p role="status">{copyFeedback}</p>}
                 </>
-              ) : <p>You can find owner access options in the workspace directory.</p>}
+              ) : <p>{clientId ? 'The owner can sign in with their email and existing password.' : 'You can find owner access options in the workspace directory.'}</p>}
             </div>
             <div className="client-create-footer">
               <button type="button" className="btn btn-primary" onClick={() => onNavigate(`${directoryPath}/${result.tenant.id}`)}>
@@ -136,7 +136,7 @@ export function PlatformTenantCreatePage({ onNavigate }: { onNavigate: (path: st
             <span className="client-create-icon"><Building2 size={22} aria-hidden="true" /></span>
             <div>
               <h1 ref={headingRef} tabIndex={-1}>Add client</h1>
-              <p>Create the workspace and get a setup link for the owner.</p>
+              <p>Create the workspace and assign an owner.</p>
             </div>
           </header>
 

@@ -1,29 +1,31 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ArrowLeft, Check, UserRoundPlus } from 'lucide-react';
 import { fetchApi, type ApiError } from '../api/client';
-import { ClientSetupLink, type ClientSetup } from '../components/ClientSetupLink';
 import './platform-tenant-create.css';
 
 const usersPath = '/app/platform/users';
 
 interface CreatedAccount {
-  item: { email: string };
-  activation_url?: string;
+  item: { email: string; awaiting_workspace: boolean };
 }
 
 export function PlatformUserCreatePage({ onNavigate, canCreateSuperAdmin }: { onNavigate: (path: string) => void; canCreateSuperAdmin: boolean }) {
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
-  const [setup, setSetup] = useState<ClientSetup>();
-  const [createdEmail, setCreatedEmail] = useState('');
+  const [account, setAccount] = useState<CreatedAccount['item']>();
   const heading = useRef<HTMLHeadingElement>(null);
 
-  useEffect(() => { heading.current?.focus(); }, [createdEmail]);
+  useEffect(() => { heading.current?.focus(); }, [account]);
 
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (saving) return;
     const fields = new FormData(event.currentTarget);
+    const password = String(fields.get('password') ?? '');
+    if (password !== fields.get('confirm_password')) {
+      setError('The passwords do not match.');
+      return;
+    }
     setSaving(true);
     setError('');
     try {
@@ -33,12 +35,10 @@ export function PlatformUserCreatePage({ onNavigate, canCreateSuperAdmin }: { on
           full_name: String(fields.get('full_name') ?? '').trim(),
           email: String(fields.get('email') ?? '').trim(),
           role: fields.get('role'),
+          password,
         }),
       });
-      if (result.activation_url) {
-        setSetup({ activation_url: result.activation_url, email: result.item.email, workspace: null });
-      }
-      setCreatedEmail(result.item.email);
+      setAccount(result.item);
     } catch (cause) {
       setError((cause as Partial<ApiError> | null)?.error || 'Could not create the user.');
     } finally {
@@ -52,20 +52,22 @@ export function PlatformUserCreatePage({ onNavigate, canCreateSuperAdmin }: { on
         <ArrowLeft size={16} aria-hidden="true" /> Users
       </button>
       <header className="client-create-heading">
-        <span className="client-create-icon" aria-hidden="true">{createdEmail ? <Check size={22} /> : <UserRoundPlus size={22} />}</span>
+        <span className="client-create-icon" aria-hidden="true">{account ? <Check size={22} /> : <UserRoundPlus size={22} />}</span>
         <div>
-          <h1 ref={heading} tabIndex={-1}>{createdEmail ? 'User created' : 'Add user'}</h1>
-          {!createdEmail && <p>Choose the account role. Client workspace access is assigned when you add the client business.</p>}
+          <h1 ref={heading} tabIndex={-1}>{account ? 'User created' : 'Add user'}</h1>
+          {!account && <p>Set the user’s sign-in details. Assign client workspace access when you add the client business.</p>}
         </div>
       </header>
-      {createdEmail ? (
+      {account ? (
         <section className="client-create-card" aria-label="Account setup">
           <div className="client-create-section">
-            {setup ? <ClientSetupLink setup={setup} /> : <p><strong>{createdEmail}</strong> is waiting for a workspace. Select this account when you add the client business.</p>}
+            {account.awaiting_workspace
+              ? <p><strong>{account.email}</strong> can sign in after you select this account when adding the client business.</p>
+              : <p><strong>{account.email}</strong> can now sign in with the password you set.</p>}
           </div>
           <div className="client-create-footer">
-            <button type="button" className={setup ? 'btn btn-primary' : 'btn btn-secondary'} onClick={() => onNavigate(usersPath)}>Done</button>
-            {!setup && canCreateSuperAdmin && <button type="button" className="btn btn-primary" onClick={() => onNavigate('/app/platform/tenants/new')}>Add client business</button>}
+            <button type="button" className={account.awaiting_workspace && canCreateSuperAdmin ? 'btn btn-secondary' : 'btn btn-primary'} onClick={() => onNavigate(usersPath)}>Done</button>
+            {account.awaiting_workspace && canCreateSuperAdmin && <button type="button" className="btn btn-primary" onClick={() => onNavigate('/app/platform/tenants/new')}>Add client business</button>}
           </div>
         </section>
       ) : (
@@ -75,6 +77,8 @@ export function PlatformUserCreatePage({ onNavigate, canCreateSuperAdmin }: { on
                 <div className="client-create-section client-create-fields">
                   <div><label htmlFor="client-user-name">Full name</label><input id="client-user-name" name="full_name" required maxLength={150} autoComplete="name" /></div>
                   <div><label htmlFor="client-user-email">Sign-in email</label><input id="client-user-email" name="email" type="email" required maxLength={254} /></div>
+                  <div><label htmlFor="client-user-password">Password</label><input id="client-user-password" name="password" type="password" required maxLength={128} autoComplete="new-password" /></div>
+                  <div><label htmlFor="client-user-confirm-password">Confirm password</label><input id="client-user-confirm-password" name="confirm_password" type="password" required maxLength={128} autoComplete="new-password" /></div>
                   <div>
                     <label htmlFor="client-user-role">Role</label>
                     <select id="client-user-role" name="role" defaultValue="CLIENT">

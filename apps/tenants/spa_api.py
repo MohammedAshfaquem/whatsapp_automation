@@ -12,6 +12,7 @@ from django.http import JsonResponse
 from django.views.decorators.http import require_GET, require_POST, require_http_methods
 from functools import wraps
 from apps.tenants.meta_setup import meta_setup_state, verify_meta_connection, valid_whatsapp_number
+from apps.tenants.platform_operations import unassigned_client_accounts
 
 def api_login_required(view_func):
     """Decorator ensuring request is authenticated, returning 401 JSON on failure."""
@@ -2928,13 +2929,7 @@ def platform_tenants_api(request):
             selected_client = None
             if client_user_id is not None:
                 selected_client = User.objects.select_for_update().filter(pk=client_user_id).first()
-                profile = UserSecurityProfile.objects.filter(user_id=client_user_id, admin_provisioned_client=True).first()
-                if (
-                    not selected_client or not profile or profile.platform_role or selected_client.is_active
-                    or selected_client.is_superuser or selected_client.is_staff
-                    or selected_client.has_usable_password() or not selected_client.email
-                    or selected_client.tenant_memberships.exists()
-                ):
+                if not selected_client or not unassigned_client_accounts().filter(pk=selected_client.pk).exists():
                     return JsonResponse({'error': 'Select a client account that is still awaiting a workspace.'}, status=409)
                 admin_email = selected_client.email
                 contact_email = admin_email
@@ -2959,8 +2954,9 @@ def platform_tenants_api(request):
                 owner_user = selected_client
                 owner_user.is_active = True
                 owner_user.save(update_fields=['is_active'])
-                token_obj = AccountActivationToken.create_for_user(owner_user)
-                activation_url = request.build_absolute_uri(reverse('activate-account', args=[token_obj.token]))
+                if not owner_user.has_usable_password():
+                    token_obj = AccountActivationToken.create_for_user(owner_user)
+                    activation_url = request.build_absolute_uri(reverse('activate-account', args=[token_obj.token]))
             elif admin_mode == 'existing' and existing_user_id:
                 owner_user = get_object_or_404(User, id=existing_user_id)
             elif User.objects.filter(email__iexact=admin_email).exists():
@@ -3309,6 +3305,7 @@ def platform_tenant_details_api(request, tenant_id):
                 'outbound_paused': tenant.outbound_paused,
                 'owner_username': owner_m.user.username if owner_m else '',
                 'owner_email': owner_m.user.email if owner_m else '',
+                'has_owner': owner_m is not None,
                 'created_at': tenant.created_at.isoformat(),
             },
             'meta': {

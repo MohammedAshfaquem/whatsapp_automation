@@ -37,18 +37,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       setIsLoading(true);
       setError(null);
-<<<<<<< Updated upstream
       let data = await fetchApi<BootstrapResponse>('/api/auth/bootstrap/');
-      const notificationTenant = new URLSearchParams(window.location.search).get('notification_tenant');
-          data.user_tenants?.some(item => item.id === Number(notificationTenant))) {
-        await fetchApi('/api/auth/switch-tenant/', {method: 'POST', body: JSON.stringify({tenant_id: Number(notificationTenant)})});
+      const signedIn = data.signed_in;
+      const notificationTenant = Number(new URLSearchParams(window.location.search).get('notification_tenant'));
+      if (notificationTenant > 0 && data.tenant?.id !== notificationTenant &&
+          data.user_tenants?.some(item => item.id === notificationTenant)) {
+        await fetchApi('/api/auth/switch-tenant/', {
+          method: 'POST',
+          body: JSON.stringify({ tenant_id: notificationTenant }),
+        });
         data = await fetchApi<BootstrapResponse>('/api/auth/bootstrap/');
       }
-=======
-      const data = await fetchApi<BootstrapResponse>('/api/auth/bootstrap/');
-      if (data.signed_in) toast.success('You’re signed in.', { id: 'session-sign-in' });
+      if (signedIn || data.signed_in) toast.success('You’re signed in.', { id: 'session-sign-in' });
       setUser(data.user);
       setTenant(data.tenant);
+      setMembership(data.membership);
       setUserTenants(data.user_tenants || []);
       setIsInspecting(data.is_inspecting || false);
       setCapabilities(data.capabilities || {});

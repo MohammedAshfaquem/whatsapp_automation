@@ -60,6 +60,15 @@ test('setup-first client deep links cannot mount business pages',async()=>{
  expect(screen.getByRole('button',{name:'Meta Setup'})).toBeInTheDocument();expect(screen.queryByRole('button',{name:'Overview'})).not.toBeInTheDocument();expect(screen.queryByRole('button',{name:'Contacts'})).not.toBeInTheDocument();
 });
 
+test('shows the client dashboard and setup action before WhatsApp is connected', () => {
+  state.tenant = {id: 1, name: 'New client', meta_setup_required: true, meta_setup_ready: false};
+  window.history.replaceState({}, '', '/app/dashboard');
+  render(<App />);
+  expect(screen.getByRole('heading', {name: 'New client'})).toBeInTheDocument();
+  expect(screen.getByRole('button', {name: 'Set up WhatsApp'})).toBeInTheDocument();
+  expect(fetchApi).not.toHaveBeenCalledWith('/api/crm/overview/');
+});
+
 test('unlocks client navigation after verified bootstrap and keeps legacy clients open',()=>{
  state.capabilities={dashboard:{allowed:true}} as any;state.tenant={meta_setup_required:true,meta_setup_ready:false};window.history.replaceState({},'', '/app/account');const view=render(<App/>);expect(screen.queryByRole('button',{name:'Overview'})).not.toBeInTheDocument();state.tenant={meta_setup_required:true,meta_setup_ready:true};view.rerender(<App/>);expect(screen.getByRole('button',{name:'Overview'})).toBeInTheDocument();state.tenant={id:1};view.rerender(<App/>);expect(screen.getByRole('button',{name:'Overview'})).toBeInTheDocument();
 });

@@ -542,7 +542,11 @@ export const InboxPage: React.FC<InboxPageProps> = ({ onNavigate }) => {
 
         {/* Conversation List */}
         <div style={{flex:1,overflowY:'auto'}}>
-          {!conversations.length?<div className="wa-empty-small">No conversations found.</div>:conversations.map(c=>(
+          {loadingConversations && !conversations.length ? (
+            <LoadingState label="Loading conversations…" />
+          ) : !conversations.length ? (
+            <div className="wa-empty-small">{conversationLoadError ? 'Could not load conversations.' : 'No conversations found.'}</div>
+          ) : conversations.map(c => (
             <div key={c.id} role="button" tabIndex={0} aria-pressed={selectedConv?.id===c.id}
               onKeyDown={e=>{if(e.key==='Enter'||e.key===' ')handleSelectConversation(c);}}
               onClick={()=>handleSelectConversation(c)} className={`wa-chat-row ${selectedConv?.id===c.id?'active':''}`}>
@@ -555,12 +559,6 @@ export const InboxPage: React.FC<InboxPageProps> = ({ onNavigate }) => {
                 </div><div className="wa-row-badges"><span>{c.status==='BOT_ACTIVE'?'🤖 Bot Active':'👤 Human Support'}</span>
                   {c.assigned_staff&&<span>@{c.assigned_staff}</span>}<span>{c.customer_phone}</span></div>
               </div>
-        <div style={{ flex: 1, overflowY: 'auto' }}>
-          {loadingConversations && !conversations.length ? (
-            <LoadingState label="Loading conversations…" />
-          ) : conversations.length === 0 ? (
-            <div style={{ padding: '2rem 1rem', textAlign: 'center', color: "var(--text-muted)", fontSize: '0.82rem' }}>
-              {conversationLoadError ? 'Could not load conversations.' : 'No conversations found.'}
             </div>
           ))}
         </div>

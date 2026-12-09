@@ -123,6 +123,7 @@ urlpatterns = [
     path('platform/tenants/<int:tenant_id>/outbound-pause/', spa_api.platform_tenant_outbound_pause_api, name='api-platform-tenant-outbound-pause'),
     path('platform/tenants/<int:tenant_id>/update/', spa_api.platform_tenant_update_api, name='api-platform-tenant-update'),
     path('platform/tenants/<int:tenant_id>/details/', spa_api.platform_tenant_details_api, name='api-platform-tenant-details'),
+    path('platform/tenants/<int:tenant_id>/assign-owner/', platform_operations.platform_assign_client_owner, name='api-platform-assign-client-owner'),
     path('platform/tenants/<int:tenant_id>/meta-verify/', spa_api.platform_tenant_meta_verify_api, name='api-platform-tenant-meta-verify'),
     path('platform/tenants/<int:tenant_id>/meta-test-send/', spa_api.platform_tenant_meta_test_send_api, name='api-platform-tenant-meta-test-send'),
     path('platform/audit/', spa_api.platform_audit_api, name='api-platform-audit'),

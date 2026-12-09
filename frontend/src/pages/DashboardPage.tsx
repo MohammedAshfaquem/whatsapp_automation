@@ -9,12 +9,14 @@ import {
 import './dashboard.css';
 
 export const DashboardPage: React.FC<{ onNavigate: (path: string) => void }> = ({ onNavigate }) => {
-  const { tenant, usage, membership } = useAuth();
+  const { tenant, usage, membership, isInspecting } = useAuth();
+  const setupPending = !isInspecting && tenant?.meta_setup_required === true && tenant.meta_setup_ready !== true;
   const [crmMetrics, setCrmMetrics] = useState<any>(null);
   const [recentActivities, setRecentActivities] = useState<any[]>([]);
   const [loadingOverview, setLoadingOverview] = useState(true);
 
   useEffect(() => {
+    if (setupPending) return;
     fetchApi('/api/crm/overview/')
       .then((data: any) => {
         setCrmMetrics(data.metrics);
@@ -22,7 +24,24 @@ export const DashboardPage: React.FC<{ onNavigate: (path: string) => void }> = (
       })
       .catch(() => {})
       .finally(() => setLoadingOverview(false));
-  }, []);
+  }, [setupPending]);
+
+  if (setupPending) {
+    return (
+      <div className="dashboard-page">
+        <header className="dashboard-welcome">
+          <div className="dashboard-welcome-copy">
+            <p className="dashboard-date">Your workspace</p>
+            <h1>{tenant.name}</h1>
+            <p className="dashboard-subtitle">Connect WhatsApp to start using the inbox and client tools.</p>
+          </div>
+          <button onClick={() => onNavigate('/app/settings?tab=whatsapp')} className="btn btn-primary dashboard-inbox-button">
+            <MessageSquare size={17} aria-hidden="true" /> Set up WhatsApp
+          </button>
+        </header>
+      </div>
+    );
+  }
 
   if (loadingOverview) return <LoadingState label="Loading workspace overview…" />;
 

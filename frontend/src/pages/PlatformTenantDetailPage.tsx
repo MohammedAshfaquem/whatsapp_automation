@@ -2,10 +2,72 @@ import { LoadingState } from '../components/LoadingState';
 import React, { useEffect, useState } from 'react';
 import { ArrowLeft, Eye } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { fetchApi } from '../api/client';
+import { fetchApi, type ApiError } from '../api/client';
 import { useAuth } from '../context/AuthContext';
+import { ClientSetupLink, type ClientSetup } from '../components/ClientSetupLink';
 import { ServiceOffersPanel } from '../components/services/ServiceOffersPanel';
 import type { Service } from '../types';
+
+interface AssignableClient { id: number; name: string; email: string }
+type OwnerAssignment = { owner_email: string; owner_username: string } & Partial<ClientSetup>;
+
+function AssignClientOwner({ tenantId, onAssign, onNavigate }: {
+  tenantId: number;
+  onAssign: (owner: OwnerAssignment) => void;
+  onNavigate: (path: string) => void;
+}) {
+  const [clients, setClients] = useState<AssignableClient[] | null>(null);
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    let current = true;
+    fetchApi<{ clients: AssignableClient[] }>('/api/platform/operations/users/unassigned-clients/')
+      .then(data => { if (current) setClients(data.clients); })
+      .catch(() => { if (current) setError('Could not load client users.'); });
+    return () => { current = false; };
+  }, []);
+
+  async function assign(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (saving) return;
+    const clientId = Number(new FormData(event.currentTarget).get('client_user_id'));
+    if (!clientId) return;
+    setError('');
+    setSaving(true);
+    try {
+      const result = await fetchApi<OwnerAssignment>(`/api/platform/tenants/${tenantId}/assign-owner/`, {
+        method: 'POST', body: JSON.stringify({ client_user_id: clientId }),
+      });
+      onAssign(result);
+      toast.success('Client owner assigned.');
+    } catch (cause) {
+      setError((cause as Partial<ApiError> | null)?.error || 'Could not assign the client owner.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div style={{ borderTop: '1px solid var(--border)', marginTop: '1rem', paddingTop: '1rem' }}>
+      {error && <p role="alert" style={{ color: 'var(--danger)' }}>{error}</p>}
+      {!clients && !error && <LoadingState label="Loading client users…" />}
+      {clients?.length === 0 && <p>No unassigned client users. <button className="btn btn-sm btn-secondary" type="button" onClick={() => onNavigate('/app/platform/users/new')}>Add user</button></p>}
+      {!!clients?.length && (
+        <form onSubmit={assign} aria-busy={saving}>
+          <label htmlFor="assign-client-owner">Assign client user</label>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '.5rem', alignItems: 'center', marginTop: '.35rem' }}>
+            <select id="assign-client-owner" name="client_user_id" className="form-input" required disabled={saving} defaultValue="" style={{ width: 'min(100%, 24rem)' }}>
+              <option value="">Select a client user</option>
+              {clients.map(client => <option key={client.id} value={client.id}>{client.name ? `${client.name} (${client.email})` : client.email}</option>)}
+            </select>
+            <button type="submit" className="btn btn-sm btn-primary" disabled={saving}>{saving ? 'Assigning…' : 'Assign as owner'}</button>
+          </div>
+        </form>
+      )}
+    </div>
+  );
+}
 
 function ClientServiceOffers({ client }: { client: { id: number; name: string } }) {
   const [opened, setOpened] = useState(false);
@@ -46,6 +108,7 @@ export const PlatformTenantDetailPage: React.FC<{
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [ownerSetup, setOwnerSetup] = useState<ClientSetup>();
 
   const [phoneId, setPhoneId] = useState('');
   const [wabaId, setWabaId] = useState('');
@@ -83,6 +146,7 @@ export const PlatformTenantDetailPage: React.FC<{
   };
 
   useEffect(() => {
+    setOwnerSetup(undefined);
     loadDetails();
   }, [tenantId]);
 
@@ -268,11 +332,18 @@ export const PlatformTenantDetailPage: React.FC<{
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.65rem 1.25rem', fontSize: '0.85rem' }}>
               <div><span style={{ color: 'var(--text-muted)' }}>Business Name:</span> <strong>{tenant.name}</strong></div>
               <div><span style={{ color: 'var(--text-muted)' }}>WhatsApp Number:</span> <strong>{tenant.whatsapp_number || '—'}</strong></div>
-              <div><span style={{ color: 'var(--text-muted)' }}>Owner Email:</span> <strong>{tenant.owner_email || tenant.contact_email || '—'}</strong></div>
+              <div><span style={{ color: 'var(--text-muted)' }}>Owner Email:</span> <strong>{tenant.owner_email || '—'}</strong></div>
               <div><span style={{ color: 'var(--text-muted)' }}>Plan:</span> <strong>{tenant.plan_name || tenant.plan}</strong></div>
               <div><span style={{ color: 'var(--text-muted)' }}>Status:</span> <strong>{tenant.is_active ? 'Active' : 'Suspended'}</strong></div>
               <div><span style={{ color: 'var(--text-muted)' }}>Meta Status:</span> <strong>{meta?.ready ? `Verified (${meta.display_phone_number || tenant.whatsapp_number})` : (meta?.reason || 'Not configured')}</strong></div>
             </div>
+            {tenant.id === tenantId && tenant.is_active && tenant.has_owner === false && user?.is_superuser && (
+              <AssignClientOwner key={tenantId} tenantId={tenantId} onNavigate={onNavigate} onAssign={owner => {
+                setTenant((current: any) => ({ ...current, owner_email: owner.owner_email, owner_username: owner.owner_username, has_owner: true }));
+                if (owner.activation_url) setOwnerSetup({ activation_url: owner.activation_url, email: owner.owner_email, workspace: tenant.name });
+              }} />
+            )}
+            {ownerSetup && <ClientSetupLink setup={ownerSetup} />}
           </div>
 
           {tenant.is_active && canManageOffers && (

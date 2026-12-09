@@ -5,6 +5,7 @@ from hashlib import sha256
 from functools import wraps
 from django import forms
 from django.contrib.auth import get_user_model
+from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
 from django.db import IntegrityError, transaction
@@ -19,7 +20,7 @@ from apps.business.models import Product
 from apps.crm.models import WhatsAppTemplate
 from .models import (
     AccountActivationToken, AuditLogAction, ClientOnboarding, PlatformOperatorRole,
-    TenantAuditLog, UserSecurityProfile,
+    Tenant, TenantAuditLog, TenantMembership, TenantRole, UserSecurityProfile,
 )
 from .onboarding_service import revoke_user_sessions
 from .platform_auth import can_platform_access, get_platform_role, is_platform_operator
@@ -104,6 +105,7 @@ class PlatformAccountForm(forms.Form):
     full_name = forms.CharField(max_length=150)
     email = forms.EmailField(max_length=254)
     role = forms.ChoiceField(choices=[('CLIENT', 'Client'), ('SUPER_ADMIN', 'Super admin')])
+    password = forms.CharField(required=False, strip=False, max_length=128, widget=forms.PasswordInput)
 
 
 def _client_setup_pending(user, memberships, platform_role):
@@ -139,7 +141,8 @@ def _create_account(request):
         data = json.loads(request.body)
     except (ValueError, UnicodeDecodeError):
         return _error('Invalid JSON.')
-    if not isinstance(data, dict) or set(data) != {'full_name', 'email', 'role'}:
+    required_fields = {'full_name', 'email', 'role'}
+    if not isinstance(data, dict) or not required_fields <= data.keys() or data.keys() - required_fields - {'password'}:
         return _error('Provide a name, email and account role.')
     form = PlatformAccountForm(data)
     if not form.is_valid():
@@ -154,19 +157,28 @@ def _create_account(request):
     # This stable identifier makes concurrent provisioning for the same email conflict
     # on the existing unique username constraint. Clients sign in with their email.
     username = f"user_{sha256(email.encode()).hexdigest()}"
+    password = None
+    if 'password' in data:
+        if not isinstance(data['password'], str) or not values['password']:
+            return _error('Enter a password for the new account.')
+        password = values['password']
+        try:
+            validate_password(password, User(username=username, email=email, first_name=first_name, last_name=last_name))
+        except ValidationError as exc:
+            return _error(' '.join(exc.messages))
     try:
         with transaction.atomic():
             if User.objects.filter(Q(email__iexact=email) | Q(username__iexact=email) | Q(security_profile__internal_identifier__iexact=email)).exists():
                 return _error('An account already uses this email address.', 409)
             user = User.objects.create_user(
-                username=username, email=email, first_name=first_name, last_name=last_name,
+                username=username, email=email, first_name=first_name, last_name=last_name, password=password,
                 is_active=super_admin, is_staff=super_admin, is_superuser=super_admin,
             )
             UserSecurityProfile.objects.create(
                 user=user, skip_mailbox_gate=True, admin_provisioned_client=not super_admin,
                 platform_role=PlatformOperatorRole.SUPER_ADMIN if super_admin else '',
             )
-            setup = _setup_link(request, user) if super_admin else {}
+            setup = _setup_link(request, user) if super_admin and not user.has_usable_password() else {}
             TenantAuditLog.objects.create(
                 actor=request.user,
                 action=AuditLogAction.OPERATOR_ROLE_CHANGED if super_admin else AuditLogAction.STAFF_CREATED,
@@ -181,22 +193,66 @@ def _create_account(request):
     return response
 
 
+def unassigned_client_accounts():
+    return User.objects.filter(
+        security_profile__admin_provisioned_client=True,
+        security_profile__platform_role='',
+        is_superuser=False, is_staff=False, is_active=False,
+        tenant_memberships__isnull=True,
+    ).exclude(email='')
+
+
 @_platform_only
 def platform_unassigned_clients(request):
     if request.method != 'GET':
         return _error('Method not allowed.', 405)
     if not request.user.is_superuser:
         return _error('Super Admin access required.', 403)
-    users = User.objects.filter(
-        security_profile__admin_provisioned_client=True,
-        security_profile__platform_role='',
-        is_superuser=False, is_staff=False, is_active=False,
-        tenant_memberships__isnull=True,
-    ).exclude(email='').order_by('first_name', 'last_name', 'email')
+    users = unassigned_client_accounts().order_by('first_name', 'last_name', 'email')
     return JsonResponse({'clients': [
         {'id': user.pk, 'name': user.get_full_name(), 'email': user.email}
         for user in users
     ]})
+
+
+@_platform_only
+def platform_assign_client_owner(request, tenant_id):
+    if request.method != 'POST':
+        return _error('Method not allowed.', 405)
+    if not request.user.is_superuser:
+        return _error('Super Admin access required.', 403)
+    try:
+        data = json.loads(request.body)
+    except (ValueError, UnicodeDecodeError):
+        return _error('Invalid JSON.')
+    user_id = data.get('client_user_id') if isinstance(data, dict) else None
+    if type(user_id) is not int or not 0 < user_id <= 9223372036854775807:
+        return _error('Select a client account.')
+
+    with transaction.atomic():
+        tenant = Tenant.objects.select_for_update().filter(pk=tenant_id).first()
+        if not tenant:
+            return _error('Workspace not found.', 404)
+        if not tenant.is_active:
+            return _error('Activate the workspace before assigning an owner.', 409)
+        if tenant.memberships.filter(role=TenantRole.OWNER, is_active=True).exists():
+            return _error('This workspace already has an owner.', 409)
+        owner = User.objects.select_for_update().filter(pk=user_id).first()
+        if not owner or not unassigned_client_accounts().filter(pk=owner.pk).exists():
+            return _error('Select a client account that is still awaiting a workspace.', 409)
+
+        TenantMembership.objects.create(tenant=tenant, user=owner, role=TenantRole.OWNER)
+        owner.is_active = True
+        owner.save(update_fields=['is_active'])
+        setup = {} if owner.has_usable_password() else _setup_link(request, owner, tenant)
+        TenantAuditLog.objects.create(
+            tenant=tenant, actor=request.user, action=AuditLogAction.MEMBERSHIP_ADDED,
+            summary='Assigned a client account as workspace owner.',
+            details={'target_user_id': owner.pk, 'role': TenantRole.OWNER},
+        )
+    response = JsonResponse({'owner_email': owner.email, 'owner_username': owner.username, **setup}, status=201)
+    response['Cache-Control'] = 'no-store'
+    return response
 
 
 @_platform_only

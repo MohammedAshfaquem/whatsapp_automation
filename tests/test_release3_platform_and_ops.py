@@ -212,7 +212,7 @@ def test_platform_creates_client_login_scoped_to_one_workspace(r3_env):
     assert activation.status_code == 302
     client.logout()
     login = client.post('/login/', {'username': user_data['email'], 'password': password})
-    assert login.status_code == 302 and login.url.startswith('/app/settings')
+    assert login.status_code == 302 and login.url == '/app/dashboard'
     client.logout()
     Tenant.objects.filter(pk=first.pk).update(requires_meta_setup=False)
     login = client.post('/login/', {'username': user_data['email'], 'password': password})
@@ -227,6 +227,54 @@ def test_platform_creates_client_login_scoped_to_one_workspace(r3_env):
     assert first_contact.name in contacts.content.decode()
     assert 'Second client contact' not in contacts.content.decode()
     assert platform.post(f'{endpoint}{user_id}/activation/').status_code == 409
+
+
+@pytest.mark.parametrize('role,destination', [
+    ('CLIENT', '/app/dashboard'),
+    ('SUPER_ADMIN', '/app/platform/dashboard'),
+])
+def test_platform_creates_accounts_with_password_and_routes_login(r3_env, role, destination):
+    platform = Client()
+    platform.force_login(r3_env['sa'])
+    endpoint = '/api/platform/operations/users/'
+    email = 'workspace-login@example.com'
+    password = 'Q7.fixture-river-plateau'
+    account = {'full_name': 'Workspace User', 'email': email, 'role': role}
+    assert platform.post(endpoint, {**account, 'password': '123'}, content_type='application/json').status_code == 400
+    result = platform.post(endpoint, {**account, 'password': password}, content_type='application/json')
+    assert result.status_code == 201
+    assert 'activation_url' not in result.json()
+    user = User.objects.get(email=email)
+    assert user.password != password and user.check_password(password)
+    assert user.password not in result.content.decode()
+    assert password not in result.content.decode()
+
+    browser = Client()
+    credentials = {'username': email, 'password': password}
+    if role == 'CLIENT':
+        assert not user.is_active and not user.is_staff and not user.is_superuser
+        assert browser.post('/login/', credentials).status_code == 200
+        assert browser.get('/api/auth/bootstrap/').status_code == 401
+        workspace = platform.post('/api/platform/tenants/', {
+            'name': 'Password Workspace', 'whatsapp_number': '+919800010089',
+            'plan': r3_env['plan'].code, 'client_user_id': user.pk,
+        }, content_type='application/json')
+        assert workspace.status_code == 201
+        assert workspace.json()['activation_url'] is None
+        workspace_id = workspace.json()['tenant']['id']
+
+    login = browser.post('/login/', credentials)
+    assert login.status_code == 302 and login.url == destination
+    assert browser.get(destination).status_code == 200
+    bootstrap = browser.get('/api/auth/bootstrap/').json()
+    if role == 'CLIENT':
+        assert bootstrap['tenant']['id'] == workspace_id
+        assert [tenant['id'] for tenant in bootstrap['user_tenants']] == [workspace_id]
+        assert browser.get('/api/platform/tenants/').status_code == 403
+        assert browser.get('/api/inbox/conversations/').json()['code'] == 'META_SETUP_REQUIRED'
+    else:
+        assert bootstrap['user']['platform_role'] == 'SUPER_ADMIN'
+        assert browser.get('/api/platform/tenants/').status_code == 200
 
 
 def test_only_django_superuser_can_create_super_admin_account(r3_env):

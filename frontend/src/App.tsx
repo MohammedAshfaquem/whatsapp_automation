@@ -58,8 +58,8 @@ export const App: React.FC = () => {
 
   const isPlatformUser = Boolean(user?.is_superuser || (user as any)?.is_platform_operator || (user as any)?.platform_role);
   const canAddClientUser = user?.platform_role ? user.platform_role === 'SUPER_ADMIN' : Boolean(user?.is_superuser);
-  const setupLocked = !(isPlatformUser && !isInspecting) && tenant?.meta_setup_required === true && tenant?.meta_setup_ready !== true;
-  const setupAllowedPaths = ['/app/settings', '/app/account', '/app/onboarding', '/app/subscription', '/app/usage', '/app/help-support'];
+  const setupLocked = !isPlatformUser && tenant?.meta_setup_required === true && tenant?.meta_setup_ready !== true;
+  const setupAllowedPaths = ['/app/dashboard', '/app/settings', '/app/account', '/app/onboarding', '/app/subscription', '/app/usage', '/app/help-support'];
 
   // Fallback initial redirect
   useEffect(() => {
