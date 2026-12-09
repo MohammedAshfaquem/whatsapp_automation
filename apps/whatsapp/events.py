@@ -70,6 +70,15 @@ def process_events(payload, tenant=None):
                 try:
                     flow_response = None
                     kind = message.get('type')
+                    if kind=='reaction':
+                        from apps.tenants.inbox_features import find_provider_message
+                        from apps.chatbot.models import MessageReaction
+                        details=message.get('reaction') or {}
+                        target=find_provider_message(tenant.pk if tenant else None,details.get('message_id',''),phone)
+                        emoji=str(details.get('emoji') or '')[:32]
+                        if target:MessageReaction.objects.update_or_create(message=target,actor=f'wa:{phone}',defaults={'emoji':emoji})
+                        log.is_processed=True;log.save(update_fields=['is_processed']);processed+=1
+                        continue
                     if kind == 'text':
                         text = message.get('text', {}).get('body', '').strip()
                     elif kind == 'image':
@@ -98,7 +107,8 @@ def process_events(payload, tenant=None):
                             raise ValueError('Invalid shared location')
                         text = f"Shared location: {location.get('name', '')} {location.get('address', '')} https://maps.google.com/?q={lat},{lng}"
                     else:
-                        text = f'[attachment:{kind}]'
+                        caption = str((message.get(kind) or {}).get('caption') or '').strip()
+                        text = f'[attachment:{kind}]' + (f'\n{caption}' if caption else '')
                     if not text:
                         text = '[attachment:unsupported]'
                     if tenant and kind == 'text' and text.strip().upper() in ('STOP', 'UNSUBSCRIBE', 'STOP ALL'):
@@ -119,15 +129,18 @@ def process_events(payload, tenant=None):
                     except (ValueError, TypeError, OverflowError, OSError):
                         logger.warning('Invalid source timestamp on inbound event %s', message_id)
                     image_options = {'image_media_id': message.get('image', {}).get('id')} if kind == 'image' else {}
-                    if kind in ('image', 'document', 'audio', 'video'):
+                    if kind in ('image', 'document', 'audio', 'video','sticker'):
                         media_block = message.get(kind, {}) or {}
                         image_options['external_media'] = {
                             'media_type': kind,
                             'media_name': media_block.get('filename') or f'{kind}_attachment',
                             'media_mime': media_block.get('mime_type', ''),
+                            'media_provider_id': media_block.get('id', ''),
                         }
                     if flow_response is not None:
                         image_options['flow_response'] = flow_response
+                    if (message.get('context') or {}).get('id'):
+                        image_options['external_reply_to']=(message.get('context') or {})['id']
                     ad_referral = _extract_ad_referral(message)
                     if ad_referral is not None:
                         image_options['ad_referral'] = ad_referral
@@ -156,6 +169,8 @@ def process_events(payload, tenant=None):
                                         'text': result['reply'],
                                         'conversation_id': conv_id,
                                         'sender_type': 'BOT',
+                                        'ai_voice_eligible': True,
+                                        'outbound_message_id': result.get('outbound_message_id'),
                                         'is_handover_reply': is_handover_reply,
                                         'options': result.get('options'),
                                         'flow': result.get('flow')

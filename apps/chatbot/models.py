@@ -41,6 +41,8 @@ class Customer(models.Model):
     notes = models.TextField(blank=True, default='', help_text="General internal contact notes")
     last_contacted_at = models.DateTimeField(null=True, blank=True)
     preferred_language = models.CharField(max_length=12, default='en')
+    ai_voice_enabled = models.BooleanField(null=True, blank=True, default=None,
+        help_text='AI voice for this contact: enabled, disabled, or workspace default.')
     custom_fields = models.JSONField(default=dict, blank=True)
     last_whatsapp_event_at = models.DateTimeField(null=True, blank=True, editable=False)
     processing_token = models.CharField(max_length=32, blank=True, editable=False)
@@ -142,6 +144,7 @@ class Message(models.Model):
     direction = models.CharField(max_length=15, choices=MessageDirection.choices)
     sender_type = models.CharField(max_length=15, choices=SenderType.choices)
     message_text = models.TextField()
+    reply_to = models.ForeignKey('self',null=True,blank=True,on_delete=models.SET_NULL,related_name='quoted_replies')
     response_data = models.JSONField(default=dict, blank=True)
     external_message_id = models.CharField(
         max_length=150,
@@ -157,10 +160,15 @@ class Message(models.Model):
         default=ProcessingStatus.RECEIVED
     )
     media_type = models.CharField(max_length=20, blank=True, default='')
+    audio_transcript = models.TextField(blank=True, default='', db_default='')
     media_key = models.CharField(max_length=300, blank=True, default='')
     media_name = models.CharField(max_length=200, blank=True, default='')
     media_mime = models.CharField(max_length=100, blank=True, default='')
     media_size = models.PositiveIntegerField(default=0)
+    media_provider_id = models.CharField(max_length=100, blank=True, default='', db_index=True)
+    media_download_attempts = models.PositiveSmallIntegerField(default=0)
+    media_download_error = models.CharField(max_length=200, blank=True, default='')
+    media_download_started_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -170,3 +178,43 @@ class Message(models.Model):
 
     def __str__(self):
         return f"[{self.direction}] {self.sender_type}: {self.message_text[:40]}"
+
+
+class ChatPreference(models.Model):
+    user=models.ForeignKey(User,on_delete=models.CASCADE)
+    conversation=models.ForeignKey(Conversation,on_delete=models.CASCADE,related_name='agent_preferences')
+    pinned=models.BooleanField(default=False)
+    archived=models.BooleanField(default=False)
+    muted=models.BooleanField(default=False)
+    updated_at=models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints=[models.UniqueConstraint(fields=['user','conversation'],name='unique_agent_chat_preference')]
+
+
+class MessageStar(models.Model):
+    user=models.ForeignKey(User,on_delete=models.CASCADE)
+    message=models.ForeignKey(Message,on_delete=models.CASCADE,related_name='stars')
+    created_at=models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints=[models.UniqueConstraint(fields=['user','message'],name='unique_agent_message_star')]
+
+
+class MessageReaction(models.Model):
+    message=models.ForeignKey(Message,on_delete=models.CASCADE,related_name='reactions')
+    actor=models.CharField(max_length=50)
+    emoji=models.CharField(max_length=32,blank=True)
+    updated_at=models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints=[models.UniqueConstraint(fields=['message','actor'],name='unique_message_reaction_actor')]
+
+
+class InboxEvent(models.Model):
+    tenant=models.ForeignKey('tenants.Tenant',on_delete=models.CASCADE)
+    kind=models.CharField(max_length=40,default='changed')
+    created_at=models.DateTimeField(auto_now_add=True,db_index=True)
+
+    class Meta:
+        indexes=[models.Index(fields=['tenant','id'],name='inbox_event_tenant_cursor')]

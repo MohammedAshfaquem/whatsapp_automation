@@ -1,5 +1,5 @@
 from django.urls import path
-from . import saas_api, spa_api, account_api, platform_operations, media_api, client_operations, broadcast_api, onboarding_api, support_api, inbox_enhancements
+from . import saas_api, spa_api, account_api, platform_operations, media_api, client_operations, broadcast_api, onboarding_api, support_api, inbox_enhancements, inbox_features
 
 urlpatterns = [
     # Retain the established API contracts for managed onboarding and operations.
@@ -52,6 +52,11 @@ urlpatterns = [
     path('crm/activities/<int:activity_id>/complete/', spa_api.crm_activity_complete_api, name='api-crm-activity-complete'),
 
     # Inbox / Conversations
+    path('inbox/events/',inbox_features.inbox_events_api,name='inbox-events'),
+    path('inbox/conversations/<int:conversation_id>/preferences/',inbox_features.chat_preference_api,name='inbox-preferences'),
+    path('inbox/conversations/<int:conversation_id>/gallery/',inbox_features.media_gallery_api,name='inbox-gallery'),
+    path('inbox/messages/stars/',inbox_features.stars_api,name='inbox-stars'),
+    path('inbox/messages/<int:message_id>/reaction/',inbox_features.reaction_api,name='inbox-reaction'),
     path('inbox/conversations/', spa_api.chat_conversations_list_api, name='api-inbox-conversations'),
     path('inbox/conversations/start/', spa_api.chat_start_conversation_api, name='api-inbox-conversations-start'),
     path('inbox/conversations/<int:conversation_id>/media/', inbox_enhancements.chat_media_reply_api, name='api-inbox-conversation-media'),

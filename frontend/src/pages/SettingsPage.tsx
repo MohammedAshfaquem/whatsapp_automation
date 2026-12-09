@@ -46,6 +46,7 @@ interface WhatsAppSettingsData {
   access_token_masked: string;
   webhook_verify_token: string;
   is_enabled: boolean;
+  voice_mode_enabled?: boolean;
   webhook_verified: boolean;
   live_messaging_tested: boolean;
 }
@@ -83,6 +84,7 @@ export const SettingsPage: React.FC = () => {
   const [appId,setAppId] = useState('');
   const [appSecret,setAppSecret] = useState('');
   const [waEnabled,setWaEnabled] = useState(true);
+  const [voiceMode,setVoiceMode] = useState(false);
   const [wabaId, setWabaId] = useState('');
   const [token, setToken] = useState('');
   const [verifyToken, setVerifyToken] = useState('');
@@ -141,6 +143,7 @@ export const SettingsPage: React.FC = () => {
         setPhoneId(waData.phone_number_id || '');
         setAppId(waData.app_id || '');
         setWaEnabled(waData.is_enabled);
+        setVoiceMode(!!waData.voice_mode_enabled);
         setWabaId(waData.business_account_id || '');
         setVerifyToken(waData.webhook_verify_token || '');
       }
@@ -208,6 +211,7 @@ export const SettingsPage: React.FC = () => {
           app_id: appId,
           app_secret: appSecret,
           is_enabled: waEnabled,
+          voice_mode_enabled: voiceMode,
           business_account_id: wabaId,
           access_token: token,
           webhook_verify_token: verifyToken,
@@ -590,6 +594,8 @@ export const SettingsPage: React.FC = () => {
               <label>Meta App ID (Optional)<input aria-label="Meta App ID" className="input-field" value={appId} onChange={e=>setAppId(e.target.value)} placeholder="Optional (for profile photo upload)" /></label>
               <label>Meta App Secret<PasswordInput visibilityLabel="Meta App Secret" aria-label="Meta App Secret" className="input-field" autoComplete="new-password" value={appSecret} onChange={e=>setAppSecret(e.target.value)} placeholder={settings?.app_secret_present?'Saved — leave blank to keep':'App secret for webhook signature verification'} /></label>
               <label style={{display:'flex',gap:8}}><input type="checkbox" checked={waEnabled} onChange={e=>setWaEnabled(e.target.checked)} />Enable WhatsApp messaging for this workspace</label>
+              <label style={{display:'flex',gap:8}}><input type="checkbox" checked={voiceMode} onChange={e=>setVoiceMode(e.target.checked)} />AI Voice Mode — audio-only bot replies</label>
+              <p style={{fontSize:13,color:'var(--text-muted)'}}>Workspace default for new bot replies: off uses text, on uses English or Manglish audio only. Each contact can override this in the inbox. Customers can answer by voice or text. Failed audio waits for retry; staff replies stay unchanged.</p>
               <p style={{fontSize:13,color:"var(--text-muted)",overflowWrap:'anywhere'}}>Meta callback URL: {settings?.webhook_url || window.location.origin+'/api/whatsapp/webhook/'}<br/>Subscribe your Meta app to WhatsApp messages, configure this callback and the verification token below, and use an access token belonging to this client account. Saving credentials does not complete Meta business verification or approve templates.</p>
 
               <div style={{marginBottom:'1rem'}}><label htmlFor="business-whatsapp-number">Business WhatsApp number *</label><input id="business-whatsapp-number" className="form-input" type="tel" value={whatsappNumber} readOnly placeholder="Assigned by Super Admin" /><p style={{color:"var(--text-muted)"}}>The actual business number is separate from the Meta Phone Number ID.</p></div>

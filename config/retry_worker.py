@@ -22,6 +22,24 @@ def run_worker_cycle(logger):
     Each queue is isolated in its own try/except block so errors in one queue
     never block or delay execution in others.
     """
+    try:
+        from apps.tenants.push import process_push
+        process_push()
+    except Exception:
+        logger.exception('Web push queue processing failed')
+    try:
+        from datetime import timedelta
+        from django.utils import timezone
+        from apps.chatbot.models import InboxEvent
+        InboxEvent.objects.filter(created_at__lt=timezone.now()-timedelta(days=2)).delete()
+    except Exception:
+        logger.exception('Inbox event cleanup failed')
+    try:
+        from apps.whatsapp.media import retry_inbound_media
+        retry_inbound_media()
+    except Exception:
+        logger.exception('Inbound attachment retry failed')
+
     # 1. Expired lease reclamation
     try:
         from apps.crm.automation_engine import reclaim_expired_business_event_leases

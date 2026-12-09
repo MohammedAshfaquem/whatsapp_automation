@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { BootstrapResponse, User, Tenant, Membership, UserTenant, CapabilitiesMap, UsageData } from '../types';
 import { fetchApi } from '../api/client';
+import { syncPush } from '../pwa';
 
 interface AuthContextType {
   user: User | null;
@@ -35,7 +36,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       setIsLoading(true);
       setError(null);
-      const data = await fetchApi<BootstrapResponse>('/api/auth/bootstrap/');
+      let data = await fetchApi<BootstrapResponse>('/api/auth/bootstrap/');
+      const notificationTenant = new URLSearchParams(window.location.search).get('notification_tenant');
+      if (notificationTenant && data.tenant?.id !== Number(notificationTenant) &&
+          data.user_tenants?.some(item => item.id === Number(notificationTenant))) {
+        await fetchApi('/api/auth/switch-tenant/', {method: 'POST', body: JSON.stringify({tenant_id: Number(notificationTenant)})});
+        data = await fetchApi<BootstrapResponse>('/api/auth/bootstrap/');
+      }
       setUser(data.user);
       setTenant(data.tenant);
       setMembership(data.membership);
@@ -53,6 +60,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => {
     reloadBootstrap();
   }, []);
+
+  useEffect(() => {
+    if (user && tenant && !isInspecting) syncPush().catch(() => {});
+  }, [user?.id, tenant?.id, isInspecting]);
 
   const switchTenant = async (tenantId: number) => {
     try {

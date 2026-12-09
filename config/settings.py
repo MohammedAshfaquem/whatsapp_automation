@@ -166,6 +166,7 @@ USE_TZ = True
 STATIC_URL = 'static/'
 STATIC_ROOT = BASE_DIR / 'staticfiles'
 STATICFILES_DIRS = [BASE_DIR / 'static']
+MEDIA_ROOT = Path(os.getenv('MEDIA_ROOT', str(BASE_DIR / 'media')))
 STORAGES = {
     'default': {'BACKEND': 'django.core.files.storage.FileSystemStorage'},
     'staticfiles': {'BACKEND': 'whitenoise.storage.CompressedManifestStaticFilesStorage'},
@@ -177,7 +178,11 @@ LOGGING = {
     'formatters': {'standard': {'format': '{asctime} {levelname} {name} {message}', 'style': '{'}},
     'handlers': {'console': {'class': 'logging.StreamHandler', 'formatter': 'standard'}},
     'root': {'handlers': ['console'], 'level': 'INFO'},
-    'loggers': {'django': {'handlers': ['console'], 'level': 'INFO', 'propagate': False}},
+    'loggers': {
+        'django': {'handlers': ['console'], 'level': 'INFO', 'propagate': False},
+        # Provider media URLs are signed credentials and must not reach request logs.
+        'httpx': {'level': 'WARNING'},
+    },
 }
 
 LOGIN_URL = 'login'
@@ -224,6 +229,8 @@ local_gemini_config = dotenv_values(env_file) if DEBUG and env_file.exists() els
 local_gemini_key = local_gemini_config.get('GEMINI_API_KEY')
 GEMINI_API_KEY = local_gemini_key if local_gemini_key is not None else os.getenv('GEMINI_API_KEY', '')
 GEMINI_CHAT_MODEL = local_gemini_config.get('GEMINI_CHAT_MODEL') or os.getenv('GEMINI_CHAT_MODEL', 'gemini-flash-latest')
+GEMINI_VIDEO_MODEL = os.getenv('GEMINI_VIDEO_MODEL', 'gemini-3.5-flash')
+GEMINI_TTS_MODEL = os.getenv('GEMINI_TTS_MODEL', 'gemini-3.8-flash-lite-tts')
 GEMINI_EMBEDDING_MODEL = os.getenv('GEMINI_EMBEDDING_MODEL', 'text-embedding-004')
 
 # Approved template body parameters: booking reference, public status.
@@ -259,3 +266,6 @@ META_APP_ID = os.getenv('META_APP_ID', '')
 
 # Password recovery links expire after one hour.
 PASSWORD_RESET_TIMEOUT = 3600
+WEB_PUSH_PUBLIC_KEY = os.environ.get('WEB_PUSH_PUBLIC_KEY', '')
+WEB_PUSH_PRIVATE_KEY = os.environ.get('WEB_PUSH_PRIVATE_KEY', '')
+WEB_PUSH_SUBJECT = os.environ.get('WEB_PUSH_SUBJECT', '')

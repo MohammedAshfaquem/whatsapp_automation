@@ -13,7 +13,7 @@ class ConversationMemory:
     @staticmethod
     def _history(messages):
         return [{'direction': message.direction, 'sender_type': message.sender_type,
-                 'text': message.message_text} for message in messages]
+                 'text': message.audio_transcript or message.message_text} for message in messages]
 
     @classmethod
     def prepare(cls, conversation, before_message_id, processing_token=None):

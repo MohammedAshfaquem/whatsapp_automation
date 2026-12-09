@@ -1,10 +1,15 @@
 import React, { useEffect, useState, useRef } from 'react';
-import { useVisibleAutoSync } from '../hooks/useVisibleAutoSync';
+import { useInboxLiveSync } from '../hooks/useInboxLiveSync';
 import { Conversation, MessageItem } from '../types';
 import { fetchApi } from '../api/client';
+import { enablePush, disablePush, pushEnabled } from '../pwa';
 import { useAuth } from '../context/AuthContext';
 import { CustomerContextPanel } from '../components/inbox/CustomerContextPanel';
 import { NewChatModal } from '../components/inbox/NewChatModal';
+import { VoiceRecorder } from '../components/inbox/VoiceRecorder';
+import {AudioMessage} from '../components/inbox/AudioMessage';
+import {MediaGallery} from '../components/inbox/MediaGallery';
+import './InboxPage.css';
 import {
   Search,
   UserCheck,
@@ -27,17 +32,36 @@ interface InboxPageProps {
 }
 
 export const InboxPage: React.FC<InboxPageProps> = ({ onNavigate }) => {
-  const { user } = useAuth();
+  const { user,tenant } = useAuth();
+  const [alertsEnabled,setAlertsEnabled]=useState(false);
+  const [alertsBusy,setAlertsBusy]=useState(false);
+  useEffect(()=>{
+    let active=true;
+    pushEnabled().then(enabled=>{if(active)setAlertsEnabled(enabled);}).catch(()=>{});
+    return ()=>{active=false;};
+  },[tenant?.id,user?.id]);
+  const priorTenant=useRef(tenant?.id);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [selectedConv, setSelectedConv] = useState<Conversation | null>(null);
   const [messages, setMessages] = useState<MessageItem[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
-  const [activeTab, setActiveTab] = useState<'all' | 'mine' | 'unassigned' | 'bot' | 'human'>('all');
+  const [activeTab, setActiveTab] = useState<'all' | 'mine' | 'unassigned' | 'bot' | 'human'|'unread'|'archived'>('all');
   const [replyText, setReplyText] = useState('');
   const [savedReplies,setSavedReplies]=useState<{id:number;title:string;body:string}[]>([]);
   const [teamMembers, setTeamMembers] = useState<{ user_id: number; username: string; full_name: string }[]>([]);
   const [transferTarget, setTransferTarget] = useState('');
   const [uploadingMedia, setUploadingMedia] = useState(false);
+  const [savingVoiceMode,setSavingVoiceMode]=useState(false);
+  const changeVoiceMode=async(value:string)=>{
+    if(!selectedConv)return;
+    const id=selectedConv.id;setSavingVoiceMode(true);
+    try{
+      const data=new FormData();data.append('action','voice_mode');data.append('voice_mode',value);
+      const result=await fetchApi<{voice_mode_override:'default'|'on'|'off';ai_voice_enabled:boolean}>(`/conversations/${id}/action/`,{method:'POST',body:data});
+      setSelectedConv(prev=>prev?.id===id?{...prev,...result}:prev);
+    }catch(err:any){alert(err?.error||'Could not update contact voice preference.');}
+    finally{setSavingVoiceMode(false);}
+  };
   useEffect(()=>{
     fetchApi<{results:{id:number;title:string;body:string}[]}>('/api/workspace/tools/replies/').then(r=>setSavedReplies(Array.isArray(r.results)?r.results:[])).catch(()=>setSavedReplies([]));
     fetchApi<{members:{user_id:number;username:string;full_name:string}[]}>('/api/team/').then(r=>setTeamMembers(Array.isArray(r.members)?r.members:[])).catch(()=>setTeamMembers([]));
@@ -48,7 +72,39 @@ export const InboxPage: React.FC<InboxPageProps> = ({ onNavigate }) => {
   const [simLoading, setSimLoading] = useState(false);
   const [showSimulator, setShowSimulator] = useState(false);
   const [showNewChatModal, setShowNewChatModal] = useState(false);
-  const [showContext, setShowContext] = useState(window.innerWidth >= 1440);
+  const [showContext, setShowContext] = useState(false);
+  const [showGallery,setShowGallery]=useState(false);
+  const [showChatSearch,setShowChatSearch]=useState(false);
+  const [chatQuery,setChatQuery]=useState('');
+  const [selectedMessages,setSelectedMessages]=useState<Set<number>>(new Set());
+  const [replyTargets,setReplyTargets]=useState<Record<number,MessageItem|null>>({});
+  const [reactionPicker,setReactionPicker]=useState<number|null>(null);
+  const [reactionBusy,setReactionBusy]=useState(false);
+  const replyTarget=selectedConv?replyTargets[selectedConv.id]:null;
+  const jumpToMessage=(id:number)=>{setChatQuery('');setTimeout(()=>{const element=document.getElementById(`wa-message-${id}`);element?.scrollIntoView({behavior:'smooth',block:'center'});element?.classList.add('wa-flash');setTimeout(()=>element?.classList.remove('wa-flash'),1800);},100);};
+  const setChatPreference=async(values:{pinned?:boolean;archived?:boolean;muted?:boolean})=>{
+    if(!selectedConv)return;const id=selectedConv.id;
+    try{const result=await fetchApi<any>(`/api/inbox/conversations/${id}/preferences/`,{method:'POST',body:JSON.stringify(values)});
+      setSelectedConv(prev=>prev?.id===id?{...prev,...result}:prev);await loadConversations(true);
+    }catch(err:any){alert(err?.error||'Could not update your chat preference.');}
+  };
+  const starMessages=async(ids:number[],starred:boolean)=>{
+    if(!ids.length)return;
+    try{await fetchApi('/api/inbox/messages/stars/',{method:'POST',body:JSON.stringify({message_ids:ids,starred})});
+      setMessages(prev=>prev.map(m=>ids.includes(m.id)?{...m,starred}:m));
+    }catch(err:any){alert(err?.error||'Could not update starred messages.');}
+  };
+  const reactToMessage=async(id:number,emoji:string)=>{
+    if(reactionBusy)return;setReactionBusy(true);
+    try{await fetchApi(`/api/inbox/messages/${id}/reaction/`,{method:'POST',body:JSON.stringify({emoji,request_id:crypto.randomUUID?.()||`${Date.now()}-${Math.random().toString(36).slice(2)}`})});
+      setReactionPicker(null);if(selectedIdRef.current)await loadMessages(selectedIdRef.current,true);
+    }catch(err:any){alert(err?.error||'Reaction could not be sent. Check Delivery Activity.');}
+    finally{setReactionBusy(false);}
+  };
+  const copySelection=async()=>{
+    try{await navigator.clipboard.writeText(messages.filter(m=>selectedMessages.has(m.id)).map(m=>`${m.author_name||m.sender_type}: ${m.text}${m.audio_transcript?`\n${m.audio_transcript}`:''}`).join('\n\n'));}
+    catch{alert('Clipboard access is unavailable in this browser.');}
+  };
   const [contextAsDrawer, setContextAsDrawer] = useState(window.innerWidth < 1440);
   const [mobileView, setMobileView] = useState<'list' | 'chat'>('list');
   const [isMobile, setIsMobile] = useState(window.innerWidth < 768);
@@ -160,7 +216,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({ onNavigate }) => {
     }
   };
 
-  const handleUploadMedia = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleUploadMedia = async (e: React.ChangeEvent<HTMLInputElement>,sticker=false) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file || !selectedConv) return;
@@ -168,9 +224,13 @@ export const InboxPage: React.FC<InboxPageProps> = ({ onNavigate }) => {
       setUploadingMedia(true);
       const fd = new FormData();
       fd.append('file', file);
-      if (replyText.trim()) fd.append('caption', replyText.trim());
+      const withCaption=!sticker&&!file.type.startsWith('audio/');
+      if(withCaption&&replyText.trim())fd.append('caption',replyText.trim());
+      if(sticker)fd.append('sticker','true');
+      if(replyTarget)fd.append('reply_to_message_id',String(replyTarget.id));
       await fetchApi(`/api/inbox/conversations/${selectedConv.id}/media/`, { method: 'POST', body: fd });
-      setReplyText('');
+      if(withCaption)setReplyText('');
+      setReplyTargets(prev=>({...prev,[selectedConv.id]:null}));
       await loadMessages(selectedConv.id);
       await loadConversations(true);
     } catch (err: any) {
@@ -185,12 +245,13 @@ export const InboxPage: React.FC<InboxPageProps> = ({ onNavigate }) => {
     if (selectedIdRef.current !== convId) return;
     const requestId = ++messagesRequestRef.current;
     try {
-      const data = await fetchApi<{ messages: MessageItem[]; status?: string; conversation_status?: string }>(
+      const data = await fetchApi<{ messages: MessageItem[]; status?: string; conversation_status?: string;voice_mode_override?:'default'|'on'|'off';ai_voice_enabled?:boolean }>(
         `/conversations/${convId}/messages/`
       );
       if (!mountedRef.current || selectedIdRef.current !== convId || requestId !== messagesRequestRef.current) return;
       const newMessages = data.messages || [];
       setMessages(newMessages);
+      if(data.voice_mode_override!==undefined)setSelectedConv(prev=>prev?.id===convId?{...prev,voice_mode_override:data.voice_mode_override,ai_voice_enabled:data.ai_voice_enabled}:prev);
 
       if (data.conversation_status && selectedConv && selectedConv.status !== data.conversation_status) {
         setSelectedConv((prev) => (prev ? { ...prev, status: data.conversation_status!, handover_required: data.conversation_status === 'HUMAN_HANDOVER' } : prev));
@@ -214,10 +275,16 @@ export const InboxPage: React.FC<InboxPageProps> = ({ onNavigate }) => {
   useEffect(() => {
     loadConversations();
   }, [searchQuery, activeTab]);
+  useEffect(()=>{
+    if(priorTenant.current===tenant?.id)return;
+    priorTenant.current=tenant?.id;listRequestRef.current++;messagesRequestRef.current++;
+    setSelectedConv(null);setMessages([]);setConversations([]);void loadConversations();
+  },[tenant?.id]);
 
   // Load messages whenever selected conversation changes
   useEffect(() => {
     if (selectedConv) {
+      setSelectedMessages(new Set());setReactionPicker(null);setChatQuery('');
       prevMessageCountRef.current = 0;
       setMessages([]);
       loadMessages(selectedConv.id);
@@ -225,13 +292,13 @@ export const InboxPage: React.FC<InboxPageProps> = ({ onNavigate }) => {
   }, [selectedConv?.id]);
 
   // Single-flight reads on a fixed cadence, with immediate focus/visibility wakeup.
-  useVisibleAutoSync(async () => {
+  const live=useInboxLiveSync(async () => {
     const reads = await Promise.allSettled([
       selectedIdRef.current ? loadMessages(selectedIdRef.current, true) : Promise.resolve(),
       loadConversations(true),
     ]);
     if (reads.some(result => result.status === 'rejected')) throw new Error('Sync interrupted');
-  });
+  },tenant?.id);
 
   // Claim, Release, Switch to Human, Resume Bot action handler
   const handleAction = async (action: 'claim' | 'release' | 'pause' | 'resume' | 'switch_to_human') => {
@@ -300,6 +367,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({ onNavigate }) => {
       const formData = new FormData();
       formData.append('action', 'reply');
       formData.append('text', replyText.trim());
+      if(replyTarget)formData.append('reply_to_message_id',String(replyTarget.id));
       await fetchApi(`/conversations/${selectedConv.id}/action/`, {
         method: 'POST',
         body: formData,
@@ -308,6 +376,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({ onNavigate }) => {
         setReplyText(current => current === submittedText ? '' : current);
       }
       setDrafts(prev => prev[submittedId] === submittedText ? { ...prev, [submittedId]: '' } : prev);
+      setReplyTargets(prev=>({...prev,[submittedId]:null}));
       await loadMessages(submittedId);
       await loadConversations(true);
     } catch (err: any) {
@@ -370,7 +439,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({ onNavigate }) => {
   );
 
   return (
-    <div
+    <div className="wa-inbox"
       style={{
         display: 'flex',
         height: 'calc(100vh - 6.75rem)',
@@ -380,7 +449,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({ onNavigate }) => {
       }}
     >
       {/* 1. Conversations List Panel */}
-      <div
+      <div className="wa-list"
         style={{
           width: isMobile ? '100%' : '22rem',
           minWidth: isMobile ? '100%' : '19rem',
@@ -393,12 +462,20 @@ export const InboxPage: React.FC<InboxPageProps> = ({ onNavigate }) => {
           overflow: 'hidden',
         }}
       >
-        <div style={{ padding: '0.85rem 1rem', borderBottom: "1px solid var(--border)" }}>
+        <div className="wa-list-header" style={{ padding: '0.85rem 1rem', borderBottom: "1px solid var(--border)" }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.65rem' }}>
             <h2 style={{ fontSize: '0.95rem', fontWeight: 700, color: "var(--text-main)", margin: 0 }}>
-              WhatsApp Workspace
+              Chats
             </h2>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+              <button type="button" className="wa-icon" disabled={alertsBusy} aria-label={alertsEnabled?'Disable inbox alerts':'Enable inbox alerts'} title={alertsEnabled?'Disable notifications on this device':'Enable background message notifications'} onClick={async()=>{
+                setAlertsBusy(true);
+                try {
+                  if(alertsEnabled){await disablePush();setAlertsEnabled(false);}
+                  else {await enablePush();setAlertsEnabled(true);}
+                } catch(error:any) {alert(error?.message||error?.error||'Could not update notifications.');}
+                finally {setAlertsBusy(false);}
+              }}>{alertsEnabled?'♧':'♧̸'}</button>
               <button
                 onClick={() => setShowNewChatModal(true)}
                 className="btn btn-primary btn-sm"
@@ -432,9 +509,11 @@ export const InboxPage: React.FC<InboxPageProps> = ({ onNavigate }) => {
           </div>
 
           {/* Filter Tabs: All, Mine, Unassigned, Bot Active, Human Support */}
-          <div style={{ display: 'flex', gap: '0.2rem', overflowX: 'auto', paddingBottom: '2px' }}>
+          <div className="wa-filter-row">
             {[
               { id: 'all', label: 'All' },
+              { id: 'unread', label: 'Unread' },
+              { id: 'archived', label: 'Archived' },
               { id: 'mine', label: 'Mine' },
               { id: 'unassigned', label: 'Unassigned' },
               { id: 'bot', label: 'Bot Active' },
@@ -443,7 +522,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({ onNavigate }) => {
               <button
                 key={tab.id}
                 onClick={() => setActiveTab(tab.id as any)}
-                className={`btn btn-sm ${activeTab === tab.id ? 'btn-primary' : 'btn-secondary'}`}
+                className={activeTab===tab.id?'active':''}
                 style={{ fontSize: '0.66rem', padding: '0.2rem 0.45rem', whiteSpace: 'nowrap' }}
               >
                 {tab.label}
@@ -453,84 +532,28 @@ export const InboxPage: React.FC<InboxPageProps> = ({ onNavigate }) => {
         </div>
 
         {/* Conversation List */}
-        <div style={{ flex: 1, overflowY: 'auto' }}>
-          {conversations.length === 0 ? (
-            <div style={{ padding: '2rem 1rem', textAlign: 'center', color: "var(--text-muted)", fontSize: '0.82rem' }}>
-              No conversations found.
+        <div style={{flex:1,overflowY:'auto'}}>
+          {!conversations.length?<div className="wa-empty-small">No conversations found.</div>:conversations.map(c=>(
+            <div key={c.id} role="button" tabIndex={0} aria-pressed={selectedConv?.id===c.id}
+              onKeyDown={e=>{if(e.key==='Enter'||e.key===' ')handleSelectConversation(c);}}
+              onClick={()=>handleSelectConversation(c)} className={`wa-chat-row ${selectedConv?.id===c.id?'active':''}`}>
+              <div className="wa-avatar">{(c.customer_name||'Customer').split(' ').filter(Boolean).slice(0,2).map(w=>w[0]).join('').toUpperCase()}</div>
+              <div className="wa-row-body"><div className="wa-row-name"><strong>{c.customer_name||'Customer'}</strong>
+                <time>{c.last_message_at?new Date(c.last_message_at).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}):''}</time></div>
+                <div className="wa-row-preview"><p>{c.last_message_text||'No messages yet'}</p>
+                  {!!c.unread_count&&<span className="wa-unread" aria-label={`${c.unread_count} unread`}>{c.unread_count}</span>}
+                  {c.pinned&&<span title="Pinned" className="wa-pin">◆</span>}{c.muted&&<span title="Inbox alerts muted">♩̸</span>}
+                </div><div className="wa-row-badges"><span>{c.status==='BOT_ACTIVE'?'🤖 Bot Active':'👤 Human Support'}</span>
+                  {c.assigned_staff&&<span>@{c.assigned_staff}</span>}<span>{c.customer_phone}</span></div>
+              </div>
             </div>
-          ) : (
-            conversations.map((c) => {
-              const isSelected = selectedConv?.id === c.id;
-              const isBot = c.status === 'BOT_ACTIVE';
-              return (
-                <div
-                  key={c.id}
-                  onClick={() => handleSelectConversation(c)}
-                  style={{
-                    padding: '0.75rem 1rem',
-                    borderBottom: "1px solid var(--border)",
-                    backgroundColor: isSelected ? 'rgba(17, 183, 109, 0.12)' : 'transparent',
-                    borderLeft: isSelected ? '3px solid #11B76D' : '3px solid transparent',
-                    cursor: 'pointer',
-                    transition: 'background 0.1s ease',
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.2rem' }}>
-                    <span style={{ fontWeight: 600, fontSize: '0.85rem', color: isSelected ? "var(--primary)" : "var(--text-main)" }}>
-                      {c.customer_name || 'Customer'}
-                    </span>
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.68rem', color: "var(--text-muted)" }}>
-                      {(c.unread_count || 0) > 0 && (
-                        <span aria-label={`${c.unread_count} unread`} style={{ background: 'var(--primary)', color: '#fff', borderRadius: '999px', padding: '1px 6px', fontSize: '0.65rem', fontWeight: 700 }}>
-                          {c.unread_count}
-                        </span>
-                      )}
-                      {c.last_message_at
-                        ? new Date(c.last_message_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-                        : ''}
-                    </span>
-                  </div>
-
-                  <div style={{ fontSize: '0.72rem', color: "var(--text-muted)", marginBottom: '0.25rem' }}>
-                    {c.customer_phone}
-                    {c.assigned_staff ? ` • @${c.assigned_staff}` : ' • Unassigned'}
-                  </div>
-
-                  <div
-                    style={{
-                      fontSize: '0.78rem',
-                      color: "var(--text-main)",
-                      whiteSpace: 'nowrap',
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                    }}
-                  >
-                    {c.last_message_text || 'No messages yet'}
-                  </div>
-
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', marginTop: '0.35rem' }}>
-                    <span
-                      className={`badge ${isBot ? 'badge-blue' : 'badge-amber'}`}
-                      style={{ fontSize: '0.62rem', padding: '1px 6px' }}
-                    >
-                      {isBot ? '🤖 Bot Active' : '👤 Human Support'}
-                    </span>
-                    {c.channel && (
-                      <span className="badge badge-gray" style={{ fontSize: '0.6rem', padding: '1px 5px' }}>
-                        {c.channel_display || c.channel}
-                      </span>
-                    )}
-                  </div>
-                </div>
-              );
-            })
-          )}
+          ))}
         </div>
       </div>
 
       {/* 2. Main Conversation Thread */}
       {selectedConv ? (
-        <div
+        <div className="wa-conversation"
           style={{
             flex: 1,
             display: isMobile && mobileView === 'list' ? 'none' : 'flex',
@@ -543,7 +566,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({ onNavigate }) => {
           }}
         >
           {/* Conversation Header */}
-          <div
+          <div className="wa-chat-header"
             style={{
               padding: '0.75rem 1rem',
               borderBottom: "1px solid var(--border)",
@@ -566,7 +589,8 @@ export const InboxPage: React.FC<InboxPageProps> = ({ onNavigate }) => {
                   <ArrowLeft size={14} /> Back
                 </button>
               )}
-              <div>
+              <div className="wa-avatar small">{(selectedConv.customer_name||'C').slice(0,1).toUpperCase()}</div>
+              <div className="wa-header-details">
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
                   <h3 style={{ fontSize: '0.95rem', fontWeight: 700, color: "var(--text-main)", margin: 0 }}>
                     {selectedConv.customer_name || 'Customer'}
@@ -594,8 +618,23 @@ export const InboxPage: React.FC<InboxPageProps> = ({ onNavigate }) => {
               </div>
             </div>
 
+            <div className="wa-header-icons">
+              <span className="wa-live" title={live.connected?'Live inbox updates connected':'Polling fallback active'}><i style={{background:live.connected?'#25d366':'#aebac1'}}/>{live.connected?'Live':'Sync'}</span>
+              <button className="wa-icon" type="button" aria-label="Search in chat" title="Search in chat" onClick={()=>setShowChatSearch(!showChatSearch)}><Search size={19}/></button>
+              <button className="wa-icon" type="button" aria-label="Open shared media" title="Shared media and starred messages" onClick={()=>{setShowGallery(!showGallery);setShowContext(false);}}>▦</button>
+              <button className="wa-icon" type="button" aria-label={selectedConv.pinned?'Unpin chat':'Pin chat'} title="Pin for your inbox" onClick={()=>setChatPreference({pinned:!selectedConv.pinned})}>◆</button>
+              <button className="wa-icon" type="button" aria-label={selectedConv.archived?'Unarchive chat':'Archive chat'} title="Archive for your inbox" onClick={()=>setChatPreference({archived:!selectedConv.archived})}>▣</button>
+              <button className="wa-icon" type="button" aria-label={selectedConv.muted?'Unmute chat':'Mute chat'} title="Mute inbox alerts for you" onClick={()=>setChatPreference({muted:!selectedConv.muted})}>{selectedConv.muted?'♩̸':'♩'}</button>
+            </div>
             {/* Action Buttons */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+            <div className="wa-agent-tools" style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+              <label style={{fontSize:'0.75rem'}}>Bot replies
+                <select aria-label="AI voice for this contact" value={selectedConv.voice_mode_override||'default'}
+                  disabled={savingVoiceMode||isClaimedByOther} onChange={e=>changeVoiceMode(e.target.value)} className="input-field">
+                  <option value="default">Workspace default</option><option value="on">AI audio only</option><option value="off">Text only</option>
+                </select>
+                <small>{isBotMode?(selectedConv.ai_voice_enabled?'AI audio active':'Text replies active'):'Human mode — AI silent'}</small>
+              </label>
               {isBotMode ? (
                 <button
                   onClick={() => handleAction('switch_to_human')}
@@ -658,7 +697,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({ onNavigate }) => {
               )}
 
               <button
-                onClick={() => setShowContext(!showContext)}
+                onClick={() => {setShowContext(!showContext);setShowGallery(false);}}
                 className={`btn btn-sm ${showContext ? 'btn-primary' : 'btn-secondary'}`}
                 style={{ fontSize: '0.75rem', padding: '0.35rem 0.65rem' }}
                 title={showContext ? 'Hide Customer Context Panel' : 'Show Customer Context Panel'}
@@ -670,7 +709,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({ onNavigate }) => {
           </div>
 
           {/* Mode Banner */}
-          <div
+          <div className="wa-mode-strip"
             style={{
               padding: '0.5rem 1rem',
               backgroundColor: isBotMode ? 'var(--primary-light)' : 'rgba(245, 158, 11, 0.08)',
@@ -721,8 +760,10 @@ export const InboxPage: React.FC<InboxPageProps> = ({ onNavigate }) => {
             </div>
           </div>
 
+          {showChatSearch&&<div className="wa-search-chat"><input className="input-field" placeholder="Search this conversation" aria-label="Search this conversation" value={chatQuery} onChange={e=>setChatQuery(e.target.value)}/><button type="button" className="wa-icon" aria-label="Close chat search" onClick={()=>{setShowChatSearch(false);setChatQuery('');}}>✕</button></div>}
+          {!!selectedMessages.size&&<div className="wa-selection-toolbar"><strong>{selectedMessages.size} selected</strong><button type="button" onClick={copySelection}>Copy selected</button><button type="button" onClick={()=>starMessages([...selectedMessages],true)}>Star selected</button><button type="button" onClick={()=>starMessages([...selectedMessages],false)}>Unstar selected</button><button type="button" onClick={()=>setSelectedMessages(new Set())}>Clear selection</button></div>}
           {/* Messages Scroll View */}
-          <div
+          <div className="wa-timeline"
             style={{
               flex: 1,
               overflowY: 'auto',
@@ -737,7 +778,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({ onNavigate }) => {
                 No messages recorded in this conversation yet.
               </div>
             ) : (
-              messages.map((m) => {
+              messages.filter(m=>!chatQuery||`${m.text} ${m.audio_transcript||''}`.toLowerCase().includes(chatQuery.toLowerCase())).map((m) => {
                 const isInbound = m.direction === 'INBOUND';
                 const isBotMsg = m.sender_type === 'BOT';
 
@@ -804,14 +845,14 @@ export const InboxPage: React.FC<InboxPageProps> = ({ onNavigate }) => {
 
                 return (
                   <div
-                    key={m.id}
+                    key={m.id} id={`wa-message-${m.id}`}
                     style={{
                       display: 'flex',
                       flexDirection: 'column',
                       alignItems: isInbound ? 'flex-start' : 'flex-end',
                     }}
                   >
-                    <div
+                    <div className={`wa-bubble ${isInbound?'incoming':'outgoing'} ${selectedMessages.has(m.id)?'selected':''}`}
                       style={{
                         maxWidth: isMobile ? '88%' : '72%',
                         padding: '0.65rem 0.85rem',
@@ -827,7 +868,15 @@ export const InboxPage: React.FC<InboxPageProps> = ({ onNavigate }) => {
                         lineHeight: 1.4,
                       }}
                     >
-                      <div
+                      <div className="wa-bubble-actions">
+                        <button type="button" aria-label={`Reply to message ${m.id}`} title="Reply" onClick={()=>{setReplyTargets(prev=>({...prev,[selectedConv.id]:m}));}}>↩</button>
+                        <button type="button" aria-label={m.starred?`Unstar message ${m.id}`:`Star message ${m.id}`} title="Star for you" onClick={()=>starMessages([m.id],!m.starred)}>{m.starred?'★':'☆'}</button>
+                        <button type="button" aria-label={`React to message ${m.id}`} title={isBotMode?'Switch to Human mode to react':'React'} disabled={isBotMode||isClaimedByOther} onClick={()=>setReactionPicker(reactionPicker===m.id?null:m.id)}>☺</button>
+                        <button type="button" aria-label={`Select message ${m.id}`} title="Select" onClick={()=>setSelectedMessages(prev=>{const next=new Set(prev);if(next.has(m.id))next.delete(m.id);else if(next.size<100)next.add(m.id);return next;})}>✓</button>
+                      </div>
+                      {reactionPicker===m.id&&<div className="wa-reaction-picker" aria-label="Choose reaction">{['👍','❤️','😂','😮','😢','🙏',''].map(emoji=><button type="button" key={emoji||'remove'} aria-label={emoji||'Remove reaction'} disabled={reactionBusy} onClick={()=>reactToMessage(m.id,emoji)}>{emoji||'✕'}</button>)}</div>}
+                      {m.reply_to&&<button type="button" className="wa-quote" onClick={()=>jumpToMessage(m.reply_to!.id)}><strong>{m.reply_to.sender_type==='CUSTOMER'?selectedConv.customer_name:'Reply'}</strong><span>{m.reply_to.text}</span></button>}
+                      <div className="wa-bubble-meta"
                         style={{
                           fontSize: '0.68rem',
                           color: isInbound ? "var(--text-muted)" : isBotMsg ? "var(--primary)" : "var(--primary)",
@@ -846,18 +895,27 @@ export const InboxPage: React.FC<InboxPageProps> = ({ onNavigate }) => {
                       <div style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{m.text}</div>
                       {m.media_url && (
                         <div style={{ marginTop: '0.45rem' }}>
-                          {m.media_type === 'image' ? (
+                          {m.media_type === 'image'||m.media_type==='sticker' ? (
                             <img src={m.media_url} alt={m.media_name || 'Attachment'} style={{ maxWidth: '16rem', borderRadius: '0.45rem', display: 'block' }} />
                           ) : m.media_type === 'audio' ? (
-                            <audio controls src={m.media_url} style={{ maxWidth: '100%' }} />
+                            <AudioMessage src={m.media_url} name={m.media_name||'Voice message'}/>
                           ) : m.media_type === 'video' ? (
-                            <video controls src={m.media_url} style={{ maxWidth: '16rem', borderRadius: '0.45rem' }} />
+                            <video controls preload="metadata" src={m.media_url} style={{ maxWidth: '16rem', borderRadius: '0.45rem' }} />
                           ) : (
                             <a href={m.media_url} target="_blank" rel="noreferrer" style={{ color: 'var(--primary)', fontWeight: 600, fontSize: '0.78rem' }}>
                               Download {m.media_name || 'Attachment'}
                             </a>
                           )}
+                          {m.media_type !== 'document' && <a href={m.media_url} download={m.media_name || 'attachment'} style={{ display: 'block', fontSize: '0.78rem' }}>Download attachment</a>}
                         </div>
+                      )}
+                      {m.audio_transcript && <div style={{ marginTop: '0.4rem', whiteSpace: 'pre-wrap' }}><small>Voice transcript</small><div>{m.audio_transcript}</div></div>}
+                      {!!m.reactions?.length&&<div className="wa-reactions" aria-label="Message reactions">{m.reactions.map((reaction,i)=><span key={i} title={reaction.actor==='business'?'Your business':'Customer'}>{reaction.emoji}</span>)}</div>}
+                      {m.reaction_delivery_status&&['PENDING','SENDING'].includes(m.reaction_delivery_status)&&<small role="status">Sending reaction…</small>}
+                      {m.reaction_delivery_status&&['FAILED','BLOCKED','UNKNOWN'].includes(m.reaction_delivery_status)&&<small role="status" title={m.reaction_error}>Reaction not confirmed. Check Delivery Activity.</small>}
+                      {!m.media_url && m.media_pending && <small role="status">Downloading attachment…</small>}
+                      {!m.media_url && !m.media_pending && m.media_download_error && (
+                        <small role="status">Attachment unavailable. Please ask the sender to resend it.</small>
                       )}
                     </div>
                   </div>
@@ -868,8 +926,9 @@ export const InboxPage: React.FC<InboxPageProps> = ({ onNavigate }) => {
           </div>
 
           {savedReplies.length>0&&<label style={{padding:'.5rem 1rem'}}>Saved reply<select aria-label="Insert saved reply" value="" disabled={isBotMode||isClaimedByOther} onChange={e=>{const reply=savedReplies.find(r=>String(r.id)===e.target.value);if(reply&&selectedConv){setReplyText(reply.body);setDrafts(prev=>({...prev,[selectedConv.id]:reply.body}));}}}><option value="">Choose a reply to review</option>{savedReplies.map(r=><option key={r.id} value={r.id}>{r.title}</option>)}</select></label>}
+          {replyTarget&&<div className="wa-reply-draft"><p><strong>Replying to {replyTarget.sender_type==='CUSTOMER'?selectedConv.customer_name:replyTarget.author_name||'a message'}</strong><br/>{replyTarget.text.slice(0,180)}</p><button type="button" className="wa-icon" aria-label="Cancel quoted reply" onClick={()=>setReplyTargets(prev=>({...prev,[selectedConv.id]:null}))}>✕</button></div>}
           {/* Outbound Reply Composer */}
-          <form
+          <form className="wa-composer"
             onSubmit={handleSendReply}
             style={{
               padding: '0.75rem 1rem',
@@ -907,12 +966,13 @@ export const InboxPage: React.FC<InboxPageProps> = ({ onNavigate }) => {
                   opacity: isBotMode || isClaimedByOther ? 0.6 : 1,
                 }}
               />
+              <label className="btn btn-secondary" title="512 × 512 WebP sticker: static up to 100 KB, animated up to 500 KB">Sticker<input type="file" aria-label="Upload sticker" accept="image/webp" disabled={isBotMode||isClaimedByOther||uploadingMedia} hidden onChange={e=>handleUploadMedia(e,true)}/></label>
               <label className="btn btn-secondary" style={{ padding: '0.5rem 0.7rem', fontSize: '0.78rem', cursor: (isBotMode || isClaimedByOther || uploadingMedia) ? 'not-allowed' : 'pointer', opacity: (isBotMode || isClaimedByOther) ? 0.5 : 1 }}>
                 {uploadingMedia ? 'Uploading…' : 'Attach'}
                 <input
                   type="file"
                   aria-label="Attach media file"
-                  accept="image/*,application/pdf,text/plain,audio/*,video/mp4"
+                  accept="image/jpeg,image/png,image/webp,application/pdf,text/plain,.doc,.docx,.xls,.xlsx,.ppt,.pptx,audio/*,video/mp4,video/3gpp"
                   disabled={isBotMode || isClaimedByOther || uploadingMedia}
                   style={{ display: 'none' }}
                   onChange={handleUploadMedia}
@@ -928,6 +988,8 @@ export const InboxPage: React.FC<InboxPageProps> = ({ onNavigate }) => {
               </button>
             </div>
 
+            <VoiceRecorder key={selectedConv.id} conversationId={selectedConv.id} disabled={isBotMode||isClaimedByOther} busy={uploadingMedia||isSending}
+              replyToId={replyTarget?.id} onSent={()=>{setReplyTargets(prev=>({...prev,[selectedConv.id]:null}));loadMessages(selectedConv.id);loadConversations(true);}} />
             {isBotMode && (
               <div style={{ fontSize: '0.72rem', color: "var(--text-muted)" }}>
                 Composer locked: Click <strong>"Switch to Human"</strong> above to take over conversation.
@@ -953,6 +1015,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({ onNavigate }) => {
         </div>
       )}
 
+      {showGallery&&selectedConv&&<MediaGallery key={selectedConv.id} conversationId={selectedConv.id} onClose={()=>setShowGallery(false)} onJump={jumpToMessage}/>}
       {/* 3. Customer Context Panel (Desktop Sidebar / Mobile Drawer) */}
       {showContext && selectedConv && (
         <CustomerContextPanel

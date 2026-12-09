@@ -2,6 +2,7 @@
 from django.contrib import admin
 from django.urls import path, include
 from .health import health_check
+from apps.tenants import push
 from apps.tenants.spa_view import spa_app_view
 from drf_spectacular.views import (
     SpectacularAPIView,
@@ -10,6 +11,10 @@ from drf_spectacular.views import (
 )
 
 urlpatterns = [
+    path('app/sw.js', push.service_worker, name='pwa-service-worker'),
+    path('app/manifest.webmanifest', push.manifest, name='pwa-manifest'),
+    path('api/push/config/', push.config_api, name='push-config'),
+    path('api/push/subscription/', push.subscription_api, name='push-subscription'),
     path('health/', health_check, name='health'),
     path('admin/', admin.site.urls),
 

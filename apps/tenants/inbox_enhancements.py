@@ -14,7 +14,7 @@ import secrets
 from django.contrib.auth import get_user_model
 from django.core.files.storage import default_storage
 from django.db import transaction
-from django.http import HttpResponse, JsonResponse
+from django.http import FileResponse, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
@@ -41,7 +41,9 @@ from .spa_api import _parse_body, api_login_required
 
 User = get_user_model()
 
-MAX_INBOX_MEDIA_BYTES = 10 * 1024 * 1024  # 10 MB
+from apps.whatsapp.media import MIME_TYPES, LIMITS
+
+MAX_INBOX_MEDIA_BYTES = 100 * 1024 * 1024
 ALLOWED_INBOX_MEDIA_MIMES = {
     'image/jpeg': 'image',
     'image/png': 'image',
@@ -53,17 +55,26 @@ ALLOWED_INBOX_MEDIA_MIMES = {
     'audio/mp4': 'audio',
     'video/mp4': 'video',
 }
+ALLOWED_INBOX_MEDIA_MIMES.update({mime: value[0] for mime, value in MIME_TYPES.items()})
 MAX_CSV_IMPORT_BYTES = 2 * 1024 * 1024
 MAX_CSV_IMPORT_ROWS = 2000
 
 
-def save_inbox_media(uploaded_file, tenant_id: int, conversation_id: int) -> dict:
+def save_inbox_media(uploaded_file, tenant_id: int, conversation_id: int, voice_recording=False, sticker=False) -> dict:
     """Validate and persist an inbox attachment safely under tenant-scoped storage."""
     if not uploaded_file:
         raise ValueError('Select a file to upload.')
     if uploaded_file.size > MAX_INBOX_MEDIA_BYTES:
-        raise ValueError('Media attachment must be 10 MB or smaller.')
+        raise ValueError('Media attachment must be 100 MB or smaller.')
     mime = (getattr(uploaded_file, 'content_type', '') or '').split(';')[0].strip().lower()
+    if voice_recording:
+        from apps.whatsapp.recording import transcode_recording
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        if uploaded_file.size > 16*1024*1024:
+            raise ValueError('Voice recordings must be 16 MB or smaller.')
+        encoded = transcode_recording(uploaded_file.read(16*1024*1024+1),mime)
+        uploaded_file = SimpleUploadedFile('voice-recording.mp3',encoded,content_type='audio/mpeg')
+        mime = 'audio/mpeg'
     raw_name = os.path.basename(getattr(uploaded_file, 'name', '') or 'attachment')
     ext = os.path.splitext(raw_name)[1].lower()
     ext_fallback = {
@@ -78,11 +89,28 @@ def save_inbox_media(uploaded_file, tenant_id: int, conversation_id: int) -> dic
         '.m4a': 'audio/mp4',
         '.mp4': 'video/mp4',
     }
+    ext_fallback.update({extension: mime for mime, (_, extension) in MIME_TYPES.items()})
     if mime not in ALLOWED_INBOX_MEDIA_MIMES:
         mime = ext_fallback.get(ext, mime)
     media_type = ALLOWED_INBOX_MEDIA_MIMES.get(mime)
+    if sticker:
+        from PIL import Image,UnidentifiedImageError
+        if mime!='image/webp' or uploaded_file.size>500*1024:
+            raise ValueError('Use a WebP sticker of 500 KB or smaller.')
+        try:
+            with Image.open(uploaded_file) as image:
+                if image.format!='WEBP' or image.size!=(512,512):
+                    raise ValueError('Stickers must be 512 x 512 WebP images.')
+                if not getattr(image,'is_animated',False) and uploaded_file.size>100*1024:
+                    raise ValueError('Static stickers must be 100 KB or smaller.')
+                image.verify()
+        except (UnidentifiedImageError,OSError) as error:
+            raise ValueError('Invalid WebP sticker.') from error
+        uploaded_file.seek(0);media_type='sticker'
     if not media_type:
         raise ValueError('Unsupported attachment format. Use JPG, PNG, WEBP, PDF, TXT, MP3, OGG, or MP4.')
+    if uploaded_file.size > LIMITS[media_type]:
+        raise ValueError(f'{media_type.title()} attachments must be {LIMITS[media_type] // 1024**2} MB or smaller.')
     safe_base = ''.join(c if c.isalnum() or c in ('-', '_', '.') else '_' for c in raw_name)[:120] or 'attachment'
     key = f"inbox_media/{tenant_id}/{conversation_id}/{secrets.token_hex(8)}_{safe_base}"
     saved_key = default_storage.save(key, uploaded_file)
@@ -115,9 +143,15 @@ def chat_media_reply_api(request, conversation_id):
         return JsonResponse({'error': f'This conversation is assigned to @{conversation.assigned_staff.username}.'}, status=409)
 
     uploaded = request.FILES.get('file')
+    from .inbox_features import quote_target
+    try:
+        quoted,quoted_external=quote_target(conversation,request.POST.get('reply_to_message_id'))
+    except ValueError as error:
+        return JsonResponse({'error':str(error)},status=400)
     caption = (request.POST.get('caption') or request.POST.get('text') or '').strip()[:1024]
     try:
-        media_meta = save_inbox_media(uploaded, tenant.pk, conversation.pk)
+        media_meta = save_inbox_media(uploaded, tenant.pk, conversation.pk,
+            voice_recording=request.POST.get('voice_recording')=='true',sticker=request.POST.get('sticker')=='true')
     except ValueError as exc:
         return JsonResponse({'error': str(exc)}, status=400)
 
@@ -137,6 +171,7 @@ def chat_media_reply_api(request, conversation_id):
         direction=MessageDirection.OUTBOUND,
         sender_type=SenderType.HUMAN,
         message_text=display_text,
+        reply_to=quoted,
         processing_status=ProcessingStatus.PROCESSED,
         media_type=media_meta['media_type'],
         media_key=media_meta['media_key'],
@@ -168,6 +203,7 @@ def chat_media_reply_api(request, conversation_id):
                 },
                 'conversation_id': conversation.pk,
                 'message_id': msg.pk,
+                'reply_to_provider_id':quoted_external,
                 'sender_type': 'HUMAN',
             },
         )
@@ -209,11 +245,10 @@ def inbox_media_download_api(request, message_id):
     if not msg.media_key or not msg.media_key.startswith(expected_prefix) or not default_storage.exists(msg.media_key):
         return JsonResponse({'error': 'Attachment not found.'}, status=404)
 
-    with default_storage.open(msg.media_key, 'rb') as fh:
-        content = fh.read()
-    resp = HttpResponse(content, content_type=msg.media_mime or 'application/octet-stream')
-    disp = 'inline' if msg.media_type in ('image', 'audio', 'video') else 'attachment'
-    resp['Content-Disposition'] = f'{disp}; filename="{msg.media_name or "attachment"}"'
+    resp = FileResponse(default_storage.open(msg.media_key, 'rb'),
+        content_type=msg.media_mime or 'application/octet-stream',
+        as_attachment=msg.media_type not in ('image', 'audio', 'video'),
+        filename=msg.media_name or 'attachment')
     resp['X-Content-Type-Options'] = 'nosniff'
     resp['Cache-Control'] = 'private, max-age=300'
     return resp

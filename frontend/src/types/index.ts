@@ -205,6 +205,11 @@ export interface Activity {
 }
 
 export interface Conversation {
+  pinned?:boolean;
+  archived?:boolean;
+  muted?:boolean;
+  voice_mode_override?: 'default' | 'on' | 'off';
+  ai_voice_enabled?: boolean;
   id: number;
   customer_id?: number | null;
   customer_name: string;
@@ -226,6 +231,11 @@ export interface Conversation {
 }
 
 export interface MessageItem {
+  reply_to?:{id:number;text:string;sender_type:string;media_type?:string}|null;
+  starred?:boolean;
+  reactions?:{emoji:string;actor:string}[];
+  reaction_delivery_status?:string|null;
+  reaction_error?:string;
   id: number;
   direction: 'INBOUND' | 'OUTBOUND';
   sender_type: string;
@@ -240,6 +250,9 @@ export interface MessageItem {
   media_mime?: string;
   media_size?: number;
   media_url?: string;
+  media_pending?: boolean;
+  audio_transcript?: string;
+  media_download_error?: string;
   timestamp: string;
 }
 

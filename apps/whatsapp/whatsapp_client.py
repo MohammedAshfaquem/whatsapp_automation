@@ -93,7 +93,8 @@ class WhatsAppClient:
         cls,
         recipient_phone: str,
         message_text: str,
-        tenant=None
+        tenant=None,
+        reply_to=None,
     ) -> Tuple[bool, Optional[str]]:
         """
         Send text reply to a customer using WhatsApp Cloud API.
@@ -139,6 +140,7 @@ class WhatsAppClient:
             }
         }
 
+        if reply_to:payload['context']={'message_id':reply_to}
         return cls._send_payload(normalized_phone, payload, log_summary=f"Text: {message_text[:60]}", tenant=tenant)
 
     @classmethod
@@ -196,9 +198,10 @@ class WhatsAppClient:
         filename: str = '',
         caption: str = '',
         tenant=None,
+        reply_to=None,
     ) -> Tuple[bool, Optional[str]]:
         """Send an image, document, audio, or video message via Meta Cloud API."""
-        if media_type not in ('image', 'document', 'audio', 'video'):
+        if media_type not in ('image', 'document', 'audio', 'video','sticker'):
             return False, f"Unsupported WhatsApp media type: {media_type}"
         normalized_phone = cls.normalize_phone(recipient_phone)
         is_url = str(media_id_or_url).startswith(('http://', 'https://'))
@@ -214,7 +217,14 @@ class WhatsAppClient:
             "type": media_type,
             media_type: media_obj,
         }
+        if reply_to:payload['context']={'message_id':reply_to}
         return cls._send_payload(normalized_phone, payload, log_summary=f"Media ({media_type}): {filename}", tenant=tenant)
+
+    @classmethod
+    def send_reaction(cls,recipient_phone,message_id,emoji,tenant=None):
+        phone=cls.normalize_phone(recipient_phone)
+        return cls._send_payload(phone,{'messaging_product':'whatsapp','to':phone,'type':'reaction',
+            'reaction':{'message_id':message_id,'emoji':emoji}},log_summary='Message reaction',tenant=tenant)
 
     @classmethod
     def send_button_message(

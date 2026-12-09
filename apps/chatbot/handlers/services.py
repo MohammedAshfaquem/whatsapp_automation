@@ -190,7 +190,7 @@ def new_customer_menu(conversation):
     options.extend([
         {"id": "book", "title": "Request Consultation", "description": "Schedule a discovery or project call"},
         {"id": "talk to agent", "title": "Talk to Sales", "description": "Speak directly with our team"},
-        {"id": "change_language", "title": "Change Language", "description": "English, Malayalam, Manglish, Hindi"},
+        {"id": "change_language", "title": "Change Language", "description": "English or Manglish"},
         {"id": "main menu", "title": "Back to Main Menu", "description": "Return to start"},
     ])
     return ChatReply("Great! We'd love to help with your project. What are you looking for?", options=options)
@@ -203,7 +203,7 @@ def existing_customer_menu(conversation):
         {"id": "support_billing", "title": "Billing & Invoices", "description": "Payment, invoice, or renewal queries"},
         {"id": "book", "title": "Request New Service", "description": "Start a new project or consultation"},
         {"id": "talk to agent", "title": "Talk to Team", "description": "Connect directly with our team"},
-        {"id": "change_language", "title": "Change Language", "description": "English, Malayalam, Manglish, Hindi"},
+        {"id": "change_language", "title": "Change Language", "description": "English or Manglish"},
         {"id": "main menu", "title": "Back to Main Menu", "description": "Return to start"},
     ]
     return ChatReply("Welcome back! How can our team assist you today?", options=options)
@@ -217,6 +217,9 @@ def language_menu(conversation, customer_type: str = 'new'):
         {"id": f"set_lang_{prefix}_manglish", "title": "Manglish", "description": "Malayalam in English script"},
         {"id": f"set_lang_{prefix}_hi", "title": "Hindi (हिन्दी)", "description": "हिन्दी में जारी रखें"},
     ]
+    from apps.business.domain import is_it_business
+    if is_it_business():
+        options = [option for option in options if option['id'].endswith(('_en','_manglish'))]
     return ChatReply("Please choose your preferred language:", options=options)
 
 

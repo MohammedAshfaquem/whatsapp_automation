@@ -9,6 +9,7 @@ dj-database-url==3.1.2
 psycopg2-binary==2.9.13
 chromadb==1.5.9
 google-genai==3.3.0
+uvicorn>=0.34,<1
 httpx==0.28.1
 pytest==9.2.0
 pytest-django==4.14.0
@@ -16,3 +17,4 @@ pytest-mock==3.17.0
 
 boto3>=1.35,<2
 Pillow>=11.0,<13
+pywebpush==2.5.0

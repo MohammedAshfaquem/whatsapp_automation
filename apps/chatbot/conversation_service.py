@@ -23,6 +23,7 @@ from .reply import ChatReply
 from .memory import ConversationMemory
 from .processing import customer_turn, ConversationBusyError
 from .turn_preparation import prepare_turn
+from .reply_policy import normalize_language
 from apps.services.models import Service
 from apps.services.services import get_services_formatted_text
 from apps.bookings.models import Booking, BookingSession, BookingStatus
@@ -148,7 +149,7 @@ class ConversationService:
         cls, phone_number, message_text, channel=ChannelChoice.SIMULATED,
         external_message_id=None, service_id=None, customer_name=None, conversation_id=None,
         external_timestamp=None, image_media_id=None, flow_response=None, tenant=None,
-        external_media=None, ad_referral=None
+        external_media=None, ad_referral=None, external_reply_to=None
     ):
         from apps.tenants.context import get_current_tenant
         if tenant is None:
@@ -195,7 +196,7 @@ class ConversationService:
                 return cls._process_message(phone_number, message_text, channel, external_message_id,
                     service_id, customer_name, conversation_id, image_media_id, flow_response,
                     processing_token=token, external_timestamp=external_timestamp, tenant=tenant,
-                    external_media=external_media, ad_referral=ad_referral)
+                    external_media=external_media, ad_referral=ad_referral,external_reply_to=external_reply_to)
 
     @classmethod
     def _process_message(
@@ -209,7 +210,7 @@ class ConversationService:
         conversation_id: Optional[int] = None,
         image_media_id: Optional[str] = None,
         flow_response=None, processing_token=None, external_timestamp=None,
-        tenant=None, external_media=None, ad_referral=None
+        tenant=None, external_media=None, ad_referral=None, external_reply_to=None
     ) -> Dict[str, Any]:
         """
         Process incoming customer message and generate an accurate, grounded reply.
@@ -253,7 +254,7 @@ class ConversationService:
                 customer.name = customer_name
                 update_fields.append('name')
 
-        language = detect_language(cleaned_text, customer.preferred_language)
+        language = normalize_language(detect_language(cleaned_text, customer.preferred_language))
         if language != customer.preferred_language:
             customer.preferred_language = language
             update_fields.append('preferred_language')
@@ -334,6 +335,11 @@ class ConversationService:
             customer.name = customer_name.strip().title()
             customer.save(update_fields=['name'])
 
+        quoted_message=None
+        if external_reply_to and tenant:
+            from apps.tenants.inbox_features import find_provider_message
+            candidate=find_provider_message(tenant.pk,external_reply_to,cleaned_phone)
+            if candidate and candidate.conversation_id==conversation.pk:quoted_message=candidate
         # 4. Persist Inbound Message
         media_fields = {}
         if isinstance(external_media, dict) and external_media.get('media_type'):
@@ -341,6 +347,7 @@ class ConversationService:
                 'media_type': str(external_media.get('media_type') or '')[:20],
                 'media_name': str(external_media.get('media_name') or '')[:200],
                 'media_mime': str(external_media.get('media_mime') or '')[:100],
+                'media_provider_id': str(external_media.get('media_provider_id') or '')[:100],
             }
         if existing:
             inbound = existing
@@ -350,6 +357,7 @@ class ConversationService:
                 direction=MessageDirection.INBOUND,
                 sender_type=SenderType.CUSTOMER,
                 message_text=cleaned_text,
+                reply_to=quoted_message,
                 external_message_id=external_message_id,
                 processing_status=ProcessingStatus.PROCESSING,
                 **media_fields,
@@ -360,6 +368,23 @@ class ConversationService:
                 last_inbound_at=timezone.now(),
                 followup_alert_sent_at=None,
             )
+
+        # Provider calls happen outside the final business transaction. Never replay
+        # historical audio or invoke AI while a staff member owns the conversation.
+        if conversation.status == ConversationStatus.BOT_ACTIVE and inbound.media_type == 'audio':
+            from .audio import understand_voice
+            transcript = understand_voice(inbound)
+            if transcript:
+                from apps.whatsapp.voice import resolve_spoken_choice
+                cleaned_text = resolve_spoken_choice(transcript, conversation)
+                language = normalize_language(detect_language(cleaned_text, customer.preferred_language))
+                if language != customer.preferred_language:
+                    customer.preferred_language = language
+                    customer.save(update_fields=['preferred_language'])
+
+        if conversation.status == ConversationStatus.BOT_ACTIVE:
+            from apps.whatsapp.voice import resolve_spoken_choice
+            cleaned_text = resolve_spoken_choice(cleaned_text, conversation)
 
         # Route the message, then add shared controls and persist the exact response.
         if (channel == ChannelChoice.WHATSAPP and external_message_id
@@ -377,7 +402,12 @@ class ConversationService:
                 and re.search(r'\b(price|cost|how much|rate)\b', cleaned_text, re.I)
                 and not re.search(r'\b(all|services|packages)\b', cleaned_text, re.I)):
             intent, matched_entity = IntentType.SERVICE_PRICE, conversation.service
-        prepared = prepare_turn(cleaned_text, conversation, intent, matched_entity, image_media_id, flow_response, ad_referral=ad_referral)
+        if inbound.media_type == 'video':
+            from .handlers.video import generate_reply as video_reply
+            from .turn_preparation import PreparedTurn
+            prepared = PreparedTurn(video_reply=video_reply(inbound, conversation)) if conversation.status == ConversationStatus.BOT_ACTIVE else PreparedTurn()
+        else:
+            prepared = prepare_turn(cleaned_text, conversation, intent, matched_entity, image_media_id, flow_response, ad_referral=ad_referral)
         return cls._finalize_message(conversation, inbound, intent, matched_entity, prepared,
                                      flow_response, processing_token, external_timestamp)
 
@@ -395,7 +425,10 @@ class ConversationService:
         inbound.refresh_from_db()
         if inbound.response_data:
             return inbound.response_data
-        cleaned_text = inbound.message_text
+        cleaned_text = inbound.audio_transcript or inbound.message_text
+        if conversation.status == ConversationStatus.BOT_ACTIVE:
+            from apps.whatsapp.voice import resolve_spoken_choice
+            cleaned_text = resolve_spoken_choice(cleaned_text, conversation)
         channel = conversation.channel
         reply = cls._route_message(cleaned_text, conversation, intent, matched_entity, prepared, flow_response)
         reply_text = reply.text
@@ -514,6 +547,8 @@ class ConversationService:
             from apps.whatsapp.booking_flows import apply_response
             return ChatReply(apply_response(conversation, flow_response), offer_booking_form=True)
 
+        if message.startswith('[attachment:video]'):
+            return ChatReply(prepared.video_reply or 'I could not analyze this video right now. Please resend a short clip or describe what you need help with.')
         if message.startswith('[attachment:image]'):
             reply_text = prepared.image_reply
             if BookingService.is_in_active_booking(conversation):

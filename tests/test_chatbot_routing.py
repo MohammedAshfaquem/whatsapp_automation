@@ -17,8 +17,8 @@ def conversation():
 
 
 @pytest.mark.parametrize('kind,expected', [
-    ('audio', 'cannot listen to audio'),
-    ('video', 'cannot inspect it'),
+    ('audio', 'could not understand it clearly'),
+    ('video', 'could not analyze this video'),
     ('document', 'attachment is not supported'),
 ])
 def test_attachment_never_fills_booking_name(conversation, kind, expected):

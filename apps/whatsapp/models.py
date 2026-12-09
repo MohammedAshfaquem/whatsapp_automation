@@ -38,6 +38,8 @@ class WhatsAppConfig(models.Model):
         help_text="Meta App Secret used to verify X-Hub-Signature-256 payload integrity"
     )
     connection_verified_at = models.DateTimeField(null=True, blank=True)
+    voice_mode_enabled = models.BooleanField(default=False, db_default=False,
+        help_text='Send new automated bot replies as AI audio only. Staff messages are unchanged.')
     verified_display_phone_number = models.CharField(max_length=30, blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -151,6 +153,8 @@ class WhatsAppDelivery(models.Model):
     status = models.CharField(max_length=20, default='PENDING', db_index=True)
     provider_message_id = models.CharField(max_length=150, blank=True, db_index=True)
     attempts = models.PositiveSmallIntegerField(default=0)
+    voice_attempts = models.PositiveSmallIntegerField(default=0, db_default=0)
+    voice_started_at = models.DateTimeField(null=True, blank=True)
     quota_reserved = models.BooleanField(default=False, db_index=True)
     last_error = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)

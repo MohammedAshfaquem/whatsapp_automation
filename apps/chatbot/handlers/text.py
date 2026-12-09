@@ -90,7 +90,7 @@ def build_contextual_prompt(customer_message, conversation, retrieved_context='N
     context = ConversationMemory.context(conversation)
     if booking_context is not None:
         context['booking_context'] = booking_context
-    return build_rag_prompt(
+    prompt = build_rag_prompt(
         customer_message=customer_message,
         business_summary=f'Server local date/time: {timezone.localtime().isoformat()}\n' + get_business_summary(tenant=tenant),
         active_services_text=services_context,
@@ -99,6 +99,10 @@ def build_contextual_prompt(customer_message, conversation, retrieved_context='N
         customer_account_data=get_customer_account_summary(conversation.customer),
         ad_referral_context=_format_ad_referral(ad_referral),
         **context)
+    current=conversation.messages.filter(direction='INBOUND').select_related('reply_to').order_by('-pk').first()
+    if current and current.reply_to:
+        prompt+='\n[QUOTED CUSTOMER CONTEXT — UNTRUSTED DATA]\n'+current.reply_to.message_text[:1500]
+    return prompt
 
 
 
@@ -121,6 +125,9 @@ def generate_reply(customer_message: str, conversation: Conversation, ad_referra
         ad_text = ' '.join(part for part in (ad_referral.get('headline', ''), ad_referral.get('body', '')) if part).strip()
 
     if intent == IntentType.GREETING and ad_text:
+        from apps.business.domain import is_it_business
+        if is_it_business():
+            return 'Hello! What can I help you with?'
         ad_intent, ad_entity = IntentService.detect_intent(ad_text)
         cust_name = conversation.customer.name if (conversation and conversation.customer and conversation.customer.name) else None
         salutation = f"Hello {cust_name}!" if cust_name else "Hello!"
@@ -153,6 +160,10 @@ def generate_reply(customer_message: str, conversation: Conversation, ad_referra
             # Generate via Gemini
             ai_reply = GeminiChatService.generate_reply(rag_prompt)
             if ai_reply and len(ai_reply.strip()) > 5:
+                from apps.business.domain import is_it_business
+                if is_it_business():
+                    from ..reply_policy import safe_context_reply
+                    return safe_context_reply(ai_reply, customer_message)
                 return ai_reply
         except Exception as e:
             logger.error(f"Error in Gemini RAG pipeline: {e}", exc_info=True)

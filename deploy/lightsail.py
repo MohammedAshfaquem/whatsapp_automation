@@ -69,10 +69,16 @@ def deploy(backend_only=False):
     backup()
     compose('run', '--rm', 'web', 'python', 'manage.py', 'check', '--deploy', '--fail-level', 'ERROR')
     # Maintenance window prevents writes during schema changes.
-    compose('stop', 'proxy', 'retry', 'web')
+    compose('stop', 'proxy', 'events', 'retry', 'web')
     compose('run', '--rm', 'web', 'python', 'manage.py', 'migrate', '--noinput')
-    services = ['web', 'retry'] if backend_only else ['web', 'retry', 'proxy']
+    services = ['web', 'retry', 'events'] if backend_only else ['web', 'retry', 'events', 'proxy']
     compose('up', '-d', '--wait', '--wait-timeout', '240', *services)
+    if not backend_only:
+        # Rebind the Caddyfile after source archives replace its host inode.
+        compose('up', '-d', '--no-deps', '--force-recreate', 'proxy')
+    if not backend_only:
+        # Rebind the Caddyfile after source archives replace its host inode.
+        compose('up', '-d', '--no-deps', '--force-recreate', 'proxy')
     print('Backend started; DNS and public HTTPS deferred.' if backend_only else
           'Containers started. Verify public HTTPS, login and signed WhatsApp messages before going live.')
 

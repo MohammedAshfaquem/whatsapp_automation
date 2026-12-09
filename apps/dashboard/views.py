@@ -787,7 +787,7 @@ def conversation_messages_api(request, conversation_id):
         conversation.unread_count = 0
         conversation.save(update_fields=['unread_count', 'updated_at'])
 
-    messages_qs = conversation.messages.all().order_by('created_at')
+    messages_qs = conversation.messages.select_related('reply_to').prefetch_related('reactions','stars').order_by('created_at')
     msg_query = request.GET.get('q', '').strip()
     if msg_query:
         messages_qs = messages_qs.filter(message_text__icontains=msg_query)
@@ -810,14 +810,21 @@ def conversation_messages_api(request, conversation_id):
     from apps.whatsapp.models import WhatsAppDelivery
     from django.db.models import Q
     msg_ids = [m.id for m in messages_qs if m.direction == MessageDirection.OUTBOUND]
+    all_message_ids = [m.id for m in messages_qs]
     deliveries_map = {}
-    if msg_ids:
+    if all_message_ids:
         delivery_records = WhatsAppDelivery.objects.filter(
             tenant=conversation.tenant
         ).filter(Q(dedup_key__in=[f'staff:{mid}' for mid in msg_ids]) |
+                 Q(payload__conversation_id=conversation.pk,payload__reaction_target_id__in=all_message_ids) |
+                 Q(payload__conversation_id=conversation.pk, payload__outbound_message_id__in=msg_ids, payload__sender_type='BOT') |
                  Q(payload__conversation_id=conversation.pk, payload__message_id__in=msg_ids, payload__sender_type='CAMPAIGN'))
-        for d in delivery_records:
+        for d in delivery_records.order_by('pk'):
             deliveries_map[d.dedup_key] = d
+            if d.payload.get('reaction_target_id'):
+                deliveries_map[f"reaction:{d.payload['reaction_target_id']}"]=d
+            if d.payload.get('sender_type') == 'BOT' and d.payload.get('outbound_message_id') in msg_ids:
+                deliveries_map[f"staff:{d.payload['outbound_message_id']}"] = d
             if d.payload.get('sender_type') == 'CAMPAIGN' and d.payload.get('message_id') in msg_ids:
                 deliveries_map[f"staff:{d.payload['message_id']}"] = d
 
@@ -842,6 +849,12 @@ def conversation_messages_api(request, conversation_id):
 
         messages_list.append({
             'id': msg.id,
+            'reply_to': {'id':msg.reply_to_id,'text':msg.reply_to.message_text[:300],
+                'sender_type':msg.reply_to.sender_type,'media_type':msg.reply_to.media_type} if msg.reply_to_id else None,
+            'starred': any(star.user_id==request.user.pk for star in msg.stars.all()),
+            'reactions':[{'emoji':reaction.emoji,'actor':reaction.actor} for reaction in msg.reactions.all() if reaction.emoji],
+            'reaction_delivery_status':deliveries_map.get(f'reaction:{msg.pk}').status if deliveries_map.get(f'reaction:{msg.pk}') else None,
+            'reaction_error':deliveries_map.get(f'reaction:{msg.pk}').last_error if deliveries_map.get(f'reaction:{msg.pk}') else '',
             'direction': msg.direction,
             'sender_type': msg.sender_type,
             'author_name': author_name,
@@ -854,12 +867,18 @@ def conversation_messages_api(request, conversation_id):
             'media_name': msg.media_name,
             'media_mime': msg.media_mime,
             'media_size': msg.media_size,
+            'media_download_error': msg.media_download_error,
+            'audio_transcript': msg.audio_transcript,
+            'media_pending': bool(msg.media_provider_id and not msg.media_key and msg.media_download_attempts < 3),
             'media_url': f'/api/inbox/media/{msg.id}/' if msg.media_key else '',
             'timestamp': timezone.localtime(msg.created_at).strftime("%b %d, %Y %I:%M %p"),
         })
 
+    from apps.whatsapp.voice import voice_enabled
     data = {
         'conversation_id': conversation.id,
+        'voice_mode_override': 'default' if conversation.customer.ai_voice_enabled is None else ('on' if conversation.customer.ai_voice_enabled else 'off'),
+        'ai_voice_enabled': voice_enabled(conversation.tenant_id,conversation.customer_id),
         'customer_id': conversation.customer_id,
         'customer_name': conversation.customer.name or 'Customer',
         'customer_phone': conversation.customer.phone_number,
@@ -910,6 +929,16 @@ def conversation_action_api(request, conversation_id):
     if (conversation.assigned_staff_id not in (None, request.user.pk)
             and not (request.user.is_superuser and action in ('release', 'resume'))):
         return JsonResponse({'error': 'Another staff member has picked up this chat. Ask them to release it first.'}, status=409)
+    if action == 'voice_mode':
+        selected = request.POST.get('voice_mode')
+        if selected not in ('on','off','default'):
+            return JsonResponse({'error':'Choose AI voice on, off, or workspace default.'},status=400)
+        contact = Customer.objects.get(pk=conversation.customer_id)
+        contact.ai_voice_enabled = {'on':True,'off':False,'default':None}[selected]
+        contact.save(update_fields=['ai_voice_enabled','updated_at'])
+        from apps.whatsapp.voice import voice_enabled
+        return JsonResponse({'voice_mode_override':selected,
+            'ai_voice_enabled':voice_enabled(conversation.tenant_id,contact.pk)})
     if action == 'claim':
         if conversation.status != ConversationStatus.HUMAN_HANDOVER:
             return JsonResponse({'error': 'Pause the bot before claiming this conversation.'}, status=400)
@@ -999,6 +1028,11 @@ def conversation_action_api(request, conversation_id):
         if conversation.status == ConversationStatus.BOT_ACTIVE:
             return JsonResponse({'error': 'Conversation is in Bot Mode. Switch to Human mode before sending manual replies.'}, status=400)
         text = request.POST.get('text', '').strip()
+        from apps.tenants.inbox_features import quote_target
+        try:
+            quoted,quoted_external=quote_target(conversation,request.POST.get('reply_to_message_id'))
+        except ValueError as error:
+            return JsonResponse({'error':str(error)},status=400)
         if not text or len(text) > 2000:
             return JsonResponse({'error': 'Enter a reply under 2000 characters.'}, status=400)
         last_inbound = conversation.messages.filter(direction=MessageDirection.INBOUND).order_by('-created_at').first()
@@ -1011,6 +1045,7 @@ def conversation_action_api(request, conversation_id):
                 direction=MessageDirection.OUTBOUND,
                 sender_type=SenderType.HUMAN,
                 message_text=text,
+                reply_to=quoted,
                 processing_status=ProcessingStatus.PROCESSED,
                 response_data={
                     'author_username': request.user.username,
@@ -1034,7 +1069,8 @@ def conversation_action_api(request, conversation_id):
                     tenant=conversation.tenant,
                     dedup_key=f'staff:{message.pk}',
                     recipient_phone=conversation.customer.phone_number,
-                    payload={'text': text, 'conversation_id': conversation.pk, 'message_id': message.pk, 'sender_type': 'HUMAN'}
+                    payload={'text': text, 'conversation_id': conversation.pk, 'message_id': message.pk, 'sender_type': 'HUMAN',
+                        'reply_to_provider_id':quoted_external}
                 )
                 transaction.on_commit(lambda: dispatch(delivery.pk))
         return JsonResponse({'status': conversation.get_status_display(), 'message': 'Reply saved to the conversation.'})

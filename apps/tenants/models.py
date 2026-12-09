@@ -1349,3 +1349,22 @@ class PlatformSupportEscalation(models.Model):
         ]
         verbose_name = "Platform Support Escalation"
         verbose_name_plural = "Platform Support Escalations"
+class PushSubscription(models.Model):
+    user = models.ForeignKey(User, on_delete=models.CASCADE)
+    tenant = models.ForeignKey('Tenant', on_delete=models.CASCADE)
+    endpoint_hash = models.CharField(max_length=64, unique=True)
+    session_key = models.CharField(max_length=40)
+    subscription = models.JSONField()
+    updated_at = models.DateTimeField(auto_now=True)
+
+
+class PushDelivery(models.Model):
+    subscription = models.ForeignKey(PushSubscription, on_delete=models.CASCADE)
+    message = models.ForeignKey('chatbot.Message', on_delete=models.CASCADE)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    next_attempt_at = models.DateTimeField(default=timezone.now, db_index=True)
+    sent_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['subscription', 'message'], name='unique_push_message')]

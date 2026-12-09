@@ -15,6 +15,8 @@ class TenantMiddleware(MiddlewareMixin):
     """
 
     def process_request(self, request):
+        if request.path in ('/app/sw.js', '/app/manifest.webmanifest'):
+            return None
         request.tenant = None
         request.membership = None
         request.user_tenants = []
@@ -152,6 +154,8 @@ class TenantMiddleware(MiddlewareMixin):
                 return redirect('verification-notice')
 
     def process_view(self, request, view_func, view_args, view_kwargs):
+        if request.path in ('/app/sw.js', '/app/manifest.webmanifest'):
+            return None
         user = getattr(request, 'user', None)
         if not user or not user.is_authenticated:
             return None

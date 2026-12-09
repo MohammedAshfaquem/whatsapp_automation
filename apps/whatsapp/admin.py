@@ -19,7 +19,7 @@ class WhatsAppConfigAdmin(TenantScopedAdminMixin, admin.ModelAdmin):
     list_editable = ('is_enabled',)
     fieldsets = (
         ('Master Switch', {
-            'fields': ('is_enabled',),
+            'fields': ('is_enabled', 'voice_mode_enabled'),
             'description': 'Toggle this switch to activate live WhatsApp messaging. When disabled, the bot operates in simulation mode.'
         }),
         ('Meta Credentials & IDs', {

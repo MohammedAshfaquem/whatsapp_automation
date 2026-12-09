@@ -20,6 +20,13 @@ def generate_reply(customer_message, media_id, conversation):
     if not image:
         return PHOTO_UNAVAILABLE
 
+    from apps.business.domain import is_it_business
+    if is_it_business():
+        from .media_reply import MEDIA_INSTRUCTION, prompt_for_media, safe_media_reply
+        prompt = prompt_for_media('photo', customer_message, conversation.customer.preferred_language)
+        reply = GeminiChatService.generate_reply(prompt,image_bytes=image[0],mime_type=image[1],
+            system_instruction=MEDIA_INSTRUCTION,customer_reply=True)
+        return safe_media_reply(reply,'photo',customer_message) if reply else ANALYSIS_UNAVAILABLE
     prompt = build_contextual_prompt(customer_message, conversation)
     prompt += ('\n\nInspect the attached customer photo using the PHOTOS rules. '
                f'Customer preferred language: {conversation.customer.preferred_language}.')

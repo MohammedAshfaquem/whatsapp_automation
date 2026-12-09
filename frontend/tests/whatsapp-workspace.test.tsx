@@ -141,6 +141,33 @@ function inbox(list: any[] = conversations, send?: Promise<any>) {
   });
   render(<InboxPage />);
 }
+
+test('contact voice preference persists independently without changing Human mode',async()=>{
+ const modes:Record<number,string>={1:'default',2:'off'};
+ api.mockImplementation(async(url:any,options:any)=>{
+  if(url.includes('/action/')&&options?.method==='POST'){
+   const id=Number(String(url).split('/')[2]);
+   modes[id]=(options.body as FormData).get('voice_mode') as string;
+   return {voice_mode_override:modes[id],ai_voice_enabled:modes[id]==='on'};
+  }
+  if(url.includes('/messages/')){
+   const id=Number(String(url).split('/')[2]);
+   return {messages:[],conversation_status:'HUMAN_HANDOVER',voice_mode_override:modes[id],ai_voice_enabled:modes[id]==='on'};
+  }
+  if(url.includes('/api/inbox/conversations/'))return {conversations};
+  return {};
+ });
+ render(<InboxPage/>);
+ const select=await screen.findByRole('combobox',{name:'AI voice for this contact'});
+ fireEvent.change(select,{target:{value:'on'}});
+ await waitFor(()=>expect(modes[1]).toBe('on'));
+ expect(screen.getByText('Human mode — AI silent')).toBeInTheDocument();
+ expect(screen.getByRole('button',{name:'Record voice'})).toBeEnabled();
+ fireEvent.click(screen.getByText('Bob'));
+ await waitFor(()=>expect(screen.getByRole('combobox',{name:'AI voice for this contact'})).toHaveValue('off'));
+ fireEvent.click(screen.getByText('Alice'));
+ await waitFor(()=>expect(screen.getByRole('combobox',{name:'AI voice for this contact'})).toHaveValue('on'));
+});
 test("bot mode locks the staff composer", async () => {
   inbox([{ ...conversations[0], status: "BOT_ACTIVE", assigned_staff: null }]);
   expect(await screen.findByPlaceholderText(/Bot Mode active/)).toBeDisabled();
@@ -345,9 +372,10 @@ test('1280px inbox keeps context closed and opens it as a drawer', async () => {
   expect(screen.getByPlaceholderText(/Type WhatsApp reply/)).toBeVisible();
 });
 
-test('1600px inbox opens context as a sidebar and converts to drawer on resize', async () => {
+test('1600px inbox opens context on demand as a sidebar and converts to drawer on resize', async () => {
   window.innerWidth = 1600;
   inbox();
+  await userEvent.click(await screen.findByRole('button', {name: 'Context'}));
   const heading = await screen.findByText('Customer Context');
   expect(heading.closest('.customer-context-panel')).toHaveClass('w-80');
   expect(heading.closest('.customer-context-panel')).not.toHaveClass('fixed');

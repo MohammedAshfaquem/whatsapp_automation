@@ -78,9 +78,9 @@
         }
         document.getElementById('chatStatus').textContent = data.handover_required ? 'Waiting for the service team · Your messages are saved' : 'Automated service assistant · Team support available';
         if (data.handover_required) stream.querySelectorAll('.message-options').forEach(group => { group.dataset.stale = 'true'; });
-        document.getElementById('composerNote').textContent = data.handover_required ? 'The team has your conversation. Type “resume bot” for automated help.' : 'Appointment requests are confirmed by our team.';
+        document.getElementById('composerNote').textContent = data.handover_required ? 'Your conversation is with our team. Type “resume assistant” to return to the automated assistant.' : 'Appointment requests are confirmed by our team.';
         const suggestions = document.getElementById('suggestions'); suggestions.replaceChildren();
-        const choices = data.handover_required ? [{id:'resume bot',title:'Resume assistant'}] : (data.booking_progress?.active ? [] : [{id:'view_services',title:'View services'},{id:'booking status',title:'My bookings'},{id:'talk to agent',title:'Talk to team'}]);
+        const choices = data.handover_required ? [{id:'resume assistant',title:'Resume assistant'}] : (data.booking_progress?.active ? [] : [{id:'view_services',title:'View services'},{id:'booking status',title:'My bookings'},{id:'talk to agent',title:'Talk to team'}]);
         choices.forEach(choice => { const button = document.createElement('button'); button.type = 'button'; button.textContent = choice.title; button.addEventListener('click', () => send(choice.id, choice.title)); suggestions.append(button); });
     }
     async function refreshSupport() {

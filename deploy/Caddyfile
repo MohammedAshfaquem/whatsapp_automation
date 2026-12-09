@@ -1,6 +1,11 @@
 {$APP_DOMAIN} {
 	request_body {
-		max_size 3MB
+		max_size 102MB
+	}
+	@inbox_events path /api/inbox/events/
+	reverse_proxy @inbox_events events:8001 {
+		flush_interval -1
+		header_up X-Forwarded-Proto {scheme}
 	}
 	reverse_proxy web:8000 {
 		header_up X-Forwarded-Proto {scheme}

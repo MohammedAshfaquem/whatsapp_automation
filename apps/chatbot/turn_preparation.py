@@ -16,6 +16,7 @@ from .models import ConversationStatus
 class PreparedTurn:
     text_reply: str = ''
     image_reply: str = ''
+    video_reply: str = ''
     booking_interpretation: dict | None = None
 
 

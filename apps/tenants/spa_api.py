@@ -945,11 +945,19 @@ def chat_conversations_list_api(request):
         .order_by('-last_message_at')
     )
 
+    from apps.chatbot.models import ChatPreference
+    from django.db.models import Exists,OuterRef
+    preferences=ChatPreference.objects.filter(user=request.user,conversation_id=OuterRef('pk'))
+    qs=qs.annotate(agent_pinned=Exists(preferences.filter(pinned=True)),
+        agent_archived=Exists(preferences.filter(archived=True)),agent_muted=Exists(preferences.filter(muted=True)))
     status_filter = request.GET.get('status')
     if status_filter:
         qs = qs.filter(status=status_filter)
 
     tab = request.GET.get('tab', '').strip().lower()
+    qs=qs.filter(agent_archived=tab=='archived')
+    if tab=='unread':qs=qs.filter(unread_count__gt=0)
+    qs=qs.order_by('-agent_pinned','-last_message_at')
     if tab == 'mine':
         qs = qs.filter(assigned_staff=request.user)
     elif tab == 'unassigned':
@@ -977,6 +985,7 @@ def chat_conversations_list_api(request):
 
         conversations.append({
             'id': conv.id,
+            'pinned':conv.agent_pinned,'archived':conv.agent_archived,'muted':conv.agent_muted,
             'customer_id': conv.customer_id,
             'customer_name': conv.customer.name or 'Customer',
             'customer_phone': conv.customer.phone_number,
@@ -1276,6 +1285,11 @@ def delivery_retry_api(request, delivery_id):
             last_inbound = conv.messages.filter(direction=MessageDirection.INBOUND).order_by('-created_at').first()
             if not (last_inbound and last_inbound.created_at >= timezone.now() - timedelta(hours=24)):
                 return JsonResponse({'error': 'The 24-hour customer service window has expired.', 'requires_template': True}, status=400)
+        from apps.whatsapp.recording import repair_rejected_recording
+        try:
+            repair_rejected_recording(delivery,conv)
+        except ValueError as error:
+            return JsonResponse({'error':str(error)},status=400)
         delivery.status = 'PENDING'
         delivery.last_error = ''
         if not isinstance(delivery.payload, dict):
@@ -2568,6 +2582,7 @@ def whatsapp_settings_api(request):
             'access_token_masked': token_masked,
             'webhook_verify_token': config.verify_token if config else '',
             'is_enabled': config.is_enabled if config else False,
+            'voice_mode_enabled': bool(config and config.voice_mode_enabled),
             'webhook_verified': webhook_count > 0,
             'live_messaging_tested': live_delivery_count > 0,
         })
@@ -2580,6 +2595,9 @@ def whatsapp_settings_api(request):
     app_id = data.get('app_id', '').strip()
     app_secret = data.get('app_secret', '').strip()
     enabled = data.get('is_enabled', True)
+    voice_mode = data.get('voice_mode_enabled', bool(config and config.voice_mode_enabled))
+    if type(voice_mode) is not bool:
+        return JsonResponse({'error':'Voice Mode must be enabled or disabled.'},status=400)
     if type(enabled) is not bool or (app_id and (not app_id.isdigit() or len(app_id)>60)) or len(app_secret)>120:
         return JsonResponse({'error': 'Enter a valid numeric Meta app ID, app secret and enable setting.'}, status=400)
 
@@ -2611,7 +2629,8 @@ def whatsapp_settings_api(request):
                     verify_token=verify_tok,
                     app_id=app_id,
                     app_secret=app_secret,
-                    is_enabled=enabled
+                    is_enabled=enabled,
+                    voice_mode_enabled=voice_mode,
                 )
             else:
                 config.phone_number_id = phone_id
@@ -2626,6 +2645,7 @@ def whatsapp_settings_api(request):
                 if app_secret:
                     config.app_secret = app_secret
                 config.is_enabled = enabled
+                config.voice_mode_enabled = voice_mode
                 config.save()
 
     except IntegrityError:
